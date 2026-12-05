@@ -104,6 +104,19 @@ test('Zemljevid: search finds a site without diacritics and opens it',async({pag
   await page.getByRole('button',{name:'Meni'}).click();
   await page.getByRole('link',{name:'Napoved',exact:true}).click();await expect(page).toHaveURL(/\/napoved\//);
 });
+test('Zemljevid: search finds every layer\'s sites and switches to the picked one\'s layer',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base);
+  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
+  await page.locator('#search-toggle').click();
+  await page.locator('#site-search').fill('krvavec');
+  const camera=page.locator('#search-results [role="option"]',{hasText:'Krvavec'}).filter({has:page.locator('svg circle[r="2.5"]')});
+  await expect(camera).toHaveCount(1,{timeout:15000});
+  await camera.click();
+  await expect(page.locator('#layers [data-layer="cameras"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#site-meta')).toContainText('spletna kamera');
+  await expect(page.locator('#site-search')).toBeHidden();
+});
 test('Zemljevid: phones switch between map and list, for every layer; a row opens the site full screen over the list',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);
@@ -247,6 +260,50 @@ test('Zemljevid: wind layer is the default; with webcams on, wind markers hide a
   await page.reload();
   await expect(page.getByRole('button',{name:'Kamere',exact:true})).toHaveAttribute('aria-pressed','true');
   expect(errors).toEqual([]);
+});
+test('Zemljevid: Alpejadran cameras link to the original page without loading media',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const requests:string[]=[];
+  page.on('request',request=>{
+    const url=new URL(request.url());
+    if(/(^|\.)(alpejadran|panoramika)\.eu$/.test(url.hostname)||url.searchParams.get('key')?.startsWith('webcam:'))requests.push(url.href);
+  });
+  // Zoom in far enough to separate the two providers' pins at Kredarica.
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.846996,46.380077],zoom:14})));
+  await page.goto(base);
+  await page.getByRole('button',{name:'Kamere',exact:true}).click();
+  await page.getByRole('button',{name:'Spletna kamera: Triglavski dom na Kredarici',exact:true}).click();
+
+  const card=page.locator('#site');
+  const link=card.getByRole('link',{name:'Poglej spletno kamero',exact:true});
+  await expect(card.locator('#site-name')).toHaveText('Triglavski dom na Kredarici');
+  await expect(card.locator('#site-meta')).toHaveText('2515 m · Vir: Alpejadran');
+  await expect(card.locator('#site-thanks')).toBeHidden();
+  await expect(link).toHaveText('Poglej spletno kamero');
+  await expect(link).toHaveAttribute('href','https://alpejadran.eu/cam/Triglavski-dom-na-Kredarici-2515-m');
+  await expect(link).toHaveAttribute('target','_blank');
+  await expect(card.locator('img:visible, iframe, video')).toHaveCount(0);
+
+  await page.locator('#site-close').click();
+  await page.locator('#mode-toggle').click();
+  await page.locator('#list-items').getByRole('button',{name:/Triglavski dom na Kredarici.*2515 m/}).click();
+  await expect(link).toBeVisible();
+
+  await page.locator('#site-close').click();
+  await page.locator('#list-items').getByRole('button',{name:/Dom na Vogarju.*1054 m/}).click();
+  await expect(card.locator('#site-name')).toHaveText('Dom na Vogarju');
+  await expect(link).toHaveAttribute('href','https://alpejadran.eu/cam/Dom-na-Vogarju-1054-m');
+  expect(requests).toEqual([]);
+});
+test('Zemljevid: the camera layer reaches the Alpejadran camera in Croatia',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.347941,44.695104],zoom:12})));
+  await page.goto(base);
+  await page.getByRole('button',{name:'Kamere',exact:true}).click();
+  await page.getByRole('button',{name:'Spletna kamera: Sveti Gaudent na Osorščici',exact:true}).click();
+  await expect(page.locator('#site-meta')).toHaveText('274 m · Vir: Alpejadran');
+  await expect(page.getByRole('link',{name:'Poglej spletno kamero',exact:true})).toHaveAttribute('href',
+    'https://alpejadran.eu/cam/Sveti-Gaudent-na-Osor%C5%A1%C4%8Dici-274-m');
 });
 test('Zemljevid: snow layer shows ARSO stations with snow as bar charts, without rain; on desktop a tap opens a bubble, for wind stations too',async({page})=>{
   const errors:string[]=[];

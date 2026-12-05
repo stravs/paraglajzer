@@ -6,6 +6,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Station,SnowStation,Reading,RiverStation,WebcamFrame } from '../lib/sources';
 import type { WindSample } from '../lib/history';
 import { stationSpots } from '../lib/station-spots';
+import { alpejadranCameras } from '../lib/alpejadran-cameras';
 import { $,escape,date,freshness,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
 import { windCharts,sampleReading,windColor } from './wind-charts';
 import { trailHours,type Trail } from '../lib/trail';
@@ -42,8 +43,8 @@ function trimStyle(style:StyleSpecification):StyleSpecification {
       .map(([id,source])=>[id,id==='rgb-tiles'?{...source,tileSize:1024}:source])),
     sprite:Array.isArray(style.sprite)?style.sprite.filter(sprite=>sprite.id==='water'):style.sprite};
 }
-// Only Slovenia is shown: the map can't be moved or zoomed out far past it, so no tiles load for the rest of Europe.
-const slovenia:[[number,number],[number,number]]=[[12.9,45.1],[17.1,47.2]];
+// Limit the map to Slovenia and nearby camera sites, including Osorščica in Croatia.
+const mapBounds:[[number,number],[number,number]]=[[12.9,44.5],[17.1,47.2]];
 // The browser remembers the last map position and reopens there. Without one (first visit, storage
 // blocked), desktop starts on all of Slovenia (all stations) and phones on the home sites
 // Sv. Peter, Stol (Karavanke) and Gozd, with the search bar at the bottom.
@@ -57,7 +58,7 @@ const map=new MapLibre({
     :{bounds:[[14.17,46.34],[14.34,46.44]],fitBoundsOptions:{padding:{top:110,bottom:120,left:60,right:60}}}),maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:false,
   // Maptoolkit "Hiking" (vector, hillshading, contours; free, no key), with the layers above left out (trimStyle).
   style:'https://styles.maptoolkit.org/hiking.json',
-  maxBounds:slovenia,
+  maxBounds:mapBounds,
   transformStyle:(_previous,next)=>trimStyle(next),
 });
 map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
@@ -203,8 +204,7 @@ for(const [button,change] of [[later,step],[earlier,-step]] as const)button.addE
 // remembered. Only the active layer is shown: with another one active, the wind markers and the time buttons hide.
 // Webcam and snow markers are buttons like the station labels; tapping one opens it in the panel (see "Panel").
 // Their data loads when the layer is first shown.
-// - Webcams: all ARSO ones (public/webcams.json, made by scripts/webcams.mjs); a card's images load only when
-//   it opens, straight from ARSO.
+// - Webcams: ARSO images (public/webcams.json) load only when their card opens. Alpejadran cameras link out.
 // - Snow: ARSO's 20 manned stations (Worker source 'snow'): snow depth and new snow as small bar charts.
 // - Rivers: ARSO's gauges that measure flow (Worker source 'rivers'): the flow, with a dot for ARSO's rating.
 type Layer='wind'|'cameras'|'snow'|'rivers';
@@ -222,13 +222,13 @@ function ring(marker:Marker|null,on:boolean) {
   marker&&markerButton(marker).classList.toggle('ring-2',on);marker&&markerButton(marker).classList.toggle('ring-brand',on);
 }
 // A webcam or snow station in the panel: title, a small meta line (HTML) and a body (HTML).
-function openCard(marker:Marker,title:string,meta:string,body:string) {
+function openCard(marker:Marker,title:string,meta:string,body:string,thanks:'arso'|null='arso') {
   clearOpen();
   openMarker=marker;ring(marker,true);
   $('site-name').textContent=title;$('site-meta').innerHTML=meta;
   $('site-card').innerHTML=body;
   showContent('card');
-  showThanks('arso');renderList();
+  showThanks(thanks);renderList();
   placePanel(marker.getLngLat());
   panel.focus({preventScroll:true});
 }
@@ -245,11 +245,29 @@ function overlayMarker([lat,lon]:[number,number],className:string,html:string,na
 }
 const arsoLink=(url:string)=>`<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="underline">ARSO</a>`;
 async function loadCameras() {
-  const list=await (await fetch('/webcams.json')).json() as Webcam[];
   const icon=`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cameraPath}</svg>`;
+  const markerClass='grid size-7 place-items-center rounded-full';
+  const rowIcon=(color:string)=>`<span class="${markerClass} ${color} ring-1 ring-black/10">${icon}</span>`;
+  const seen=new Map<string,number>();
+  const linked=alpejadranCameras.map((cam):Item=>{
+    const elevation=`${cam.elevation} m`,name=`Spletna kamera: ${cam.name}`;
+    const marker=overlayMarker(cam.location,`${markerClass} text-brand hover:text-brand-dark`,icon,name,marker=>{
+      const url=`https://alpejadran.eu/cam/${encodeURIComponent(cam.slug)}`,note=cam.approximate?' · približna lokacija':'';
+      openCard(marker,cam.name,`${elevation} · Vir: Alpejadran${note}`,
+        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,null);
+    });
+    // Keep individual buttons clickable when two views share the same mounting site.
+    const spot=cam.location.join(),count=seen.get(spot)??0;
+    if(count)marker.setOffset([32*count,0]);
+    seen.set(spot,count+1);
+    return {row:{group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
+  });
+  // The link-only cameras still work if the ARSO catalog cannot load.
+  const data=await fetch('/webcams.json').then(response=>response.ok?response.json():null).catch(()=>null);
+  const list=Array.isArray(data)?data as Webcam[]:[];
   return list.map((cam):Item=>({row:{group:cam.region,title:cam.name,sub:cam.images.map(image=>image.title).join(' · '),value:'',
-    icon:`<span class="grid size-7 place-items-center rounded-full text-zinc-700 ring-1 ring-black/10">${icon}</span>`},
-  marker:overlayMarker(cam.location,'grid size-7 place-items-center rounded-full text-zinc-700 hover:text-black',icon,`Spletna kamera: ${cam.name}`,marker=>{
+    icon:rowIcon('text-zinc-700')},
+  marker:overlayMarker(cam.location,`${markerClass} text-zinc-700 hover:text-black`,icon,`Spletna kamera: ${cam.name}`,marker=>{
     // Bust browser caches once a minute so a reopened card shows a fresh image.
     const minute=Math.floor(Date.now()/60000);
     const images=cam.images.map(image=>{
@@ -276,7 +294,7 @@ async function loadCameras() {
         next.src=frame.url;
       }).catch(()=>{figure.querySelector('[data-capture]')!.textContent='Čas posnetka ni na voljo';});
     });
-  })}));
+  })})).concat(linked);
 }
 // Each station is a small bar chart of its non-zero readings: snow depth and new snow, each bar with its
 // value under it (unit in the title and card). Bar height grows with the square root of the value, full at the
@@ -365,12 +383,14 @@ async function showLayer() {
 const buttons=[...document.querySelectorAll<HTMLButtonElement>('#layers [data-layer]')];
 const mark=()=>buttons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.layer===layer)));
 mark();
-for(const button of buttons)button.addEventListener('click',()=>{
-  if(button.dataset.layer===layer)return;
-  layer=button.dataset.layer as Layer;save('layer',layer);
+// Resolves once the layer's markers are on the map.
+function setLayer(next:Layer) {
+  if(next===layer)return Promise.resolve();
+  layer=next;save('layer',layer);
   if(layer!=='wind')setTime(0);
-  mark();renderList();void showLayer();
-});
+  mark();renderList();return showLayer();
+}
+for(const button of buttons)button.addEventListener('click',()=>void setLayer(button.dataset.layer as Layer));
 const wide=matchMedia('(min-width: 768px)');
 void showLayer();
 
@@ -503,7 +523,8 @@ function setPanel(open:boolean) {
 }
 // Under the readings, thanks to the station's data source (its block in #site-thanks).
 function showThanks(source:Station['source']|null) {
-  for(const block of $('site-thanks').querySelectorAll<HTMLElement>('[data-source]'))block.hidden=block.dataset.source!==source;
+  const thanks=$('site-thanks');thanks.hidden=source===null;
+  for(const block of thanks.querySelectorAll<HTMLElement>('[data-source]'))block.hidden=block.dataset.source!==source;
 }
 // returnFocus: when closed from the keyboard, put focus back on the marker.
 function closePanel(returnFocus=false) {
@@ -588,13 +609,13 @@ addEventListener('resize',()=>{if(selected)renderHistory();});
 // list); desktop shows the list as a column left of the map (index.astro). A row opens what its marker opens.
 const listItems=$('list-items');
 let mode=read<'map'|'list'>('mode','map');
-type ListRow=Row&{id:string;current:boolean;at:LngLatLike};
-function rows():ListRow[] {
-  if(layer!=='wind')return overlays[layer].items.map(({marker,row},i)=>({...row,id:`${layer}-${i}`,current:marker===openMarker,at:marker.getLngLat()}));
+type ListRow=Row&{id:string;layer:Layer;current:boolean;at:LngLatLike};
+function rows(of:Layer=layer):ListRow[] {
+  if(of!=='wind')return overlays[of].items.map(({marker,row},i)=>({...row,id:`${of}-${i}`,layer:of,current:marker===openMarker,at:marker.getLngLat()}));
   const now=viewTime??Date.now();
   return stations.filter(s=>markers.has(s.id)).map(atViewTime).map(s=>{
     const {stale,label}=freshness(s,now);
-    return {id:s.id,current:selected?.id===s.id,at:[s.location![1],s.location![0]] as [number,number],group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
+    return {id:s.id,layer:'wind' as const,current:selected?.id===s.id,at:[s.location![1],s.location![0]] as [number,number],group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
       icon:`<svg viewBox="-18 -18 36 36" width="26" height="26" class="overflow-visible" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`,
       value:`${speed(s.avg)}<span class="font-normal text-zinc-500"> / ${speed(s.gust)} m/s</span>`};
   });
@@ -625,12 +646,14 @@ function renderList() {
 }
 listItems.addEventListener('click',event=>{
   const id=(event.target as Element).closest<HTMLElement>('[data-id]')?.dataset.id;
-  if(!id)return;
-  if(layer==='wind'){const station=stations.find(s=>s.id===id);if(station)pick(station);return;}
-  const item=overlays[layer].items[Number(id.slice(layer.length+1))];
-  if(!item)return;
-  markerButton(item.marker).click();
+  if(id)openRow(id);
 });
+// Opens a row's site: a wind station, or what an extra layer's marker opens.
+function openRow(id:string) {
+  if(layer==='wind'){openSite(id);return;}
+  const item=overlays[layer].items[Number(id.slice(layer.length+1))];
+  if(item)markerButton(item.marker).click();
+}
 const showMode=()=>{page.dataset.mode=mode;};
 $('mode-toggle').addEventListener('click',()=>{mode=mode==='list'?'map':'list';save('mode',mode);showMode();});
 showMode();renderList();
@@ -640,17 +663,19 @@ map.on('moveend',renderList);
 // Matches without diacritics, so "kriska" finds "Kriška gora".
 const fold=(text:string)=>text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('sl');
 const search=$<HTMLInputElement>('site-search'),results=$('search-results');
-let matches:Station[]=[],active=0;
+let matches:ListRow[]=[],active=0;
 function renderResults() {
   const query=fold(search.value.trim());
-  // Only stations shown on the map.
-  matches=query?stations.filter(s=>markers.has(s.id)&&fold(`${s.name} ${s.region}`).includes(query))
-    .sort((a,b)=>Number(!fold(a.name).startsWith(query))-Number(!fold(b.name).startsWith(query))||a.name.localeCompare(b.name,'sl')).slice(0,8):[];
+  // Every layer's rows, as in the list (wind: stations shown on the map).
+  const all=(['wind',...Object.keys(overlays)] as Layer[]).flatMap(of=>rows(of));
+  matches=query?all.filter(row=>fold(`${row.title} ${row.group}`).includes(query))
+    .sort((a,b)=>Number(!fold(a.title).startsWith(query))-Number(!fold(b.title).startsWith(query))||a.title.localeCompare(b.title,'sl')).slice(0,8):[];
   active=Math.min(active,Math.max(0,matches.length-1));
   results.hidden=!query;search.setAttribute('aria-expanded',String(Boolean(query)));
-  results.innerHTML=matches.length?matches.map((s,i)=>`<li id="search-${i}" role="option" aria-selected="${i===active}" data-id="${escape(s.id)}" class="flex cursor-pointer items-baseline justify-between gap-2 px-3 py-2 ${i===active?'bg-zinc-100':''}">
-    <span class="truncate">${escape(s.name)} <span class="text-xs text-zinc-500">${escape(s.region)}</span></span>
-    <span class="shrink-0 text-xs text-zinc-500 tabular-nums">${speed(s.avg)} / ${speed(s.gust)} m/s</span></li>`).join('')
+  results.innerHTML=matches.length?matches.map((row,i)=>`<li id="search-${i}" role="option" aria-selected="${i===active}" data-id="${escape(row.id)}" class="flex cursor-pointer items-center gap-2 px-3 py-2 ${i===active?'bg-zinc-100':''}">
+    <span class="grid size-7 shrink-0 place-items-center">${row.icon}</span>
+    <span class="min-w-0 flex-1 truncate">${escape(row.title)} <span class="text-xs text-zinc-500">${escape(row.group)}</span></span>
+    <span class="shrink-0 text-xs text-zinc-500 tabular-nums">${row.value}</span></li>`).join('')
     :'<li class="px-3 py-2 text-zinc-500">Ni zadetkov.</li>';
   if(matches.length)search.setAttribute('aria-activedescendant',`search-${active}`);else search.removeAttribute('aria-activedescendant');
 }
@@ -658,12 +683,18 @@ function renderResults() {
 const searchToggle=$('search-toggle');
 function showSearch(open:boolean) {
   $('map-page').toggleAttribute('data-search',open);searchToggle.setAttribute('aria-expanded',String(open));
-  if(open)search.focus();
+  if(!open)return;
+  search.focus();
+  // Load the other layers' sites so they can be found too.
+  for(const overlay of Object.values(overlays))(overlay.task??=overlay.load()).then(items=>{
+    overlay.items=items;if(document.activeElement===search)renderResults();
+  },()=>{overlay.task=null;});
 }
 searchToggle.addEventListener('click',()=>showSearch(!$('map-page').hasAttribute('data-search')));
-function pick(station:Station) {
+// A search result: switches to its layer, then opens it.
+async function pickRow(row:ListRow) {
   search.value='';search.blur();showSearch(false);
-  openSite(station.id);
+  await setLayer(row.layer);openRow(row.id);
 }
 search.addEventListener('input',()=>{active=0;renderResults();});
 search.addEventListener('focus',renderResults);
@@ -671,15 +702,15 @@ search.addEventListener('blur',()=>{results.hidden=true;search.setAttribute('ari
 search.addEventListener('keydown',event=>{
   if((event.key==='ArrowDown'||event.key==='ArrowUp')&&matches.length) {
     event.preventDefault();active=(active+(event.key==='ArrowDown'?1:-1)+matches.length)%matches.length;renderResults();
-  } else if(event.key==='Enter'&&matches[active]) {event.preventDefault();pick(matches[active]);}
+  } else if(event.key==='Enter'&&matches[active]) {event.preventDefault();void pickRow(matches[active]);}
   else if(event.key==='Escape'&&search.value) {event.stopPropagation();search.value='';renderResults();}
   else if(event.key==='Escape') {showSearch(false);searchToggle.focus();}
 });
 results.addEventListener('mousedown',event=>event.preventDefault()); // Keep focus so the click lands.
 results.addEventListener('click',event=>{
   const id=(event.target as Element).closest<HTMLElement>('[data-id]')?.dataset.id;
-  const station=stations.find(s=>s.id===id);
-  if(station)pick(station);
+  const row=matches.find(row=>row.id===id);
+  if(row)void pickRow(row);
 });
 
 // ---- Links ----
@@ -704,7 +735,7 @@ function openLinked():boolean {
   if(!slug)return true;
   const id=[...slugs()].find(([,s])=>s===slug)?.[0];
   const station=stations.find(s=>s.id===id);
-  if(station)pick(station);
+  if(station){showSearch(false);openSite(station.id);}
   return !!station;
 }
 let linkPending=true;

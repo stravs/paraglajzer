@@ -8,7 +8,7 @@ interface Props {
   // Pages search engines should leave out (also kept out of the sitemap in astro.config.mjs).
   noindex?:boolean;
 }
-const { page,full=false,title=`${page} · Agregator`,description='Agregator · vremenska mreža za outdoor: veter v živo, spletne kamere, sneg in pretoki rek v Sloveniji.',noindex=false }=Astro.props;
+const { page,full=false,title=`${page} · Agregator`,description='Agregator · vremenska mreža: veter v živo, spletne kamere, sneg in pretoki rek v Sloveniji.',noindex=false }=Astro.props;
 // Absolute URLs on the production origin (site in astro.config.mjs).
 const canonical=new URL(Astro.url.pathname,Astro.site);
 const image=new URL('/og.png',Astro.site);
