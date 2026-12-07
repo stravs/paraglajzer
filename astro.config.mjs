@@ -7,6 +7,32 @@ import cloudflare from '@astrojs/cloudflare';
 
 import sitemap from '@astrojs/sitemap';
 
+import { glob, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+// A page script that imports a shared chunk (weather.js) makes the browser wait for the script before it even
+// asks for the chunk. After the build, each prerendered page gets a modulepreload link for every chunk its
+// scripts import, so they all download together.
+/** @type {import('astro').AstroIntegration} */
+const preloadScriptImports = {
+  name: 'preload-script-imports',
+  hooks: {
+    'astro:build:done': async ({ dir }) => {
+      const root = fileURLToPath(dir);
+      for await (const page of glob('**/*.html', { cwd: root })) {
+        const html = await readFile(`${root}/${page}`, 'utf8');
+        const links = new Set();
+        for (const [, src] of html.matchAll(/<script type="module" src="(\/_astro\/[^"]+\.js)"[^>]*>/g)) {
+          const code = await readFile(`${root}${src}`, 'utf8');
+          for (const [, chunk] of code.matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g))
+            links.add(`<link rel="modulepreload" href="/_astro/${chunk}">`);
+        }
+        if (links.size) await writeFile(`${root}/${page}`, html.replace('</head>', `${[...links].join('')}</head>`));
+      }
+    },
+  },
+};
+
 // https://astro.build/config
 export default defineConfig({
   // Production origin: canonical links, social tags, sitemap and robots.txt are built from it.
@@ -28,5 +54,5 @@ export default defineConfig({
 
   adapter: cloudflare(),
   // /vetr/ is password-protected and not for search engines.
-  integrations: [sitemap({ filter: page => !page.includes('/vetr/'), namespaces: { news: false, xhtml: false, image: false, video: false } })]
+  integrations: [preloadScriptImports, sitemap({ filter: page => !page.includes('/vetr/'), namespaces: { news: false, xhtml: false, image: false, video: false } })]
 });

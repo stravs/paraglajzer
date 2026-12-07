@@ -14,34 +14,28 @@ import { windRose } from './rose';
 import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,legendRows,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
 import type { WindRose } from '../lib/rose';
 
-// Flat, north-up Maptoolkit map (hillshaded, with contours): no tilt or rotation, so arrows keep true
+// Flat, north-up Maptoolkit map (with contours, no hillshade): no tilt or rotation, so arrows keep true
 // compass angles.
 setWorkerUrl(workerUrl);
-// Maptoolkit layers left out for a cleaner flying map, by layer-id prefix: hiking routes, points of interest
-// (generic, drinking water, climbing, huts), buildings, paths, minor roads, railways, ferries, road
-// restrictions and walls, protected areas, province borders, rocks, land use and sea depth. Kept: terrain,
-// contours, peaks, places, water, major roads, cable cars and country borders.
-const hiddenMapLayers=['road_hiking','poi_generic','poi_drinking','poi_climbing','poi_hut','building_','road_path','road_minor',
-  'road_rail','road_ferry','road_restriction','road_walls','border_protected','border_admin_province','nature_rocks','nature_landuse','water_bathymetry',
-  // The three soft "ambient occlusion" shadings: each loads its own extra-large elevation tiles (about half of
-  // all map bytes); the sharp hillshade on the same data stays.
-  'relief_hillshade_ao'];
+// Maptoolkit layers left out for a cleaner flying map, by layer-id prefix: all roads (cable cars too), hiking
+// routes, points of interest (generic, drinking water, climbing, huts), buildings, protected areas, province
+// borders, rocks, land use, sea depth and the hillshades (their elevation tiles were the map's biggest
+// download). Kept: contours, peaks, places, water and country borders.
+const hiddenMapLayers=['road_','nature_pedestrian','poi_generic','poi_drinking','poi_climbing','poi_hut','building_',
+  'border_protected','border_admin_province','nature_rocks','nature_landuse','water_bathymetry','relief_hillshade'];
 // A lighter style for a faster first load. A map tile is drawn only once all its fonts and images have arrived, so:
 // - all labels use one font (Ysabeau Regular) instead of eleven (other Ysabeau cuts, Noto Sans); each font
 //   costs ~160 KB for the Slovenian letters;
 // - the "nature" texture sprite (~0.8 MB, faint forest and tidal-flat patterns) and its layers are left out, as is
 //   the icon sprite that only hidden layers used;
-// - sources no remaining layer uses are dropped, so their TileJSON isn't fetched;
-// - the hillshade's elevation tiles are drawn at 1024 px, so one zoom level coarser tiles are fetched: a quarter
-//   as many (about 0.9 MB instead of 3 MB zoomed in), and the shading looks the same.
+// - sources no remaining layer uses are dropped, so their TileJSON and tiles aren't fetched.
 const font='Ysabeau Regular';
 function trimStyle(style:StyleSpecification):StyleSpecification {
   const layers=(JSON.parse(JSON.stringify(style.layers).replace(/"(?:Ysabeau|Noto Sans)[^"]*"/g,JSON.stringify(font))) as StyleSpecification['layers'])
     .filter(layer=>!hiddenMapLayers.some(prefix=>layer.id.startsWith(prefix))&&!JSON.stringify(layer).includes('"nature:'));
   const used=new Set(layers.map(layer=>'source' in layer?layer.source:undefined));
   return {...style,layers,
-    sources:Object.fromEntries(Object.entries(style.sources).filter(([id])=>used.has(id))
-      .map(([id,source])=>[id,id==='rgb-tiles'?{...source,tileSize:1024}:source])),
+    sources:Object.fromEntries(Object.entries(style.sources).filter(([id])=>used.has(id))),
     sprite:Array.isArray(style.sprite)?style.sprite.filter(sprite=>sprite.id==='water'):style.sprite};
 }
 // Limit the map to Slovenia and nearby camera sites, including Osorščica in Croatia. The west edge leaves room
@@ -62,6 +56,8 @@ const map=new MapLibre({
   // Maptoolkit "Hiking" (vector, hillshading, contours; free, no key), with the layers above left out (trimStyle).
   style:'https://styles.maptoolkit.org/hiking.json',
   maxBounds:mapBounds,
+  // Zoom 14 shows about 2.6 km across a phone: enough for a launch or landing field.
+  maxZoom:14,
   transformStyle:(_previous,next)=>trimStyle(next),
 });
 map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();

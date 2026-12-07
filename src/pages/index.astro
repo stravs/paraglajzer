@@ -23,12 +23,13 @@ const layers=[
 ---
 <Layout page="Zemljevid" full title="Agregator · veter v živo, kamere, sneg in reke" description={description}>
   <!-- Start the basemap downloads while the page script still loads: fetch the style now and open the
-       connections to the tile, font and icon servers (crossorigin, as MapLibre fetches them with CORS). -->
+       connections to the tile, font and icon servers (crossorigin, as MapLibre fetches them with CORS).
+       Preloading more (station listings, map worker, tile indexes, label fonts) was measured on a throttled
+       phone: no faster, as running the page script is the bottleneck, and the worker was fetched twice. -->
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(website)} />
     <link rel="preload" href="https://styles.maptoolkit.org/hiking.json" as="fetch" crossorigin />
     <link rel="preconnect" href="https://tiles.maptoolkit.org" crossorigin />
-    <link rel="preconnect" href="https://tiles.mapterhorn.com" crossorigin />
     <link rel="preconnect" href="https://fonts.maptoolkit.org" crossorigin />
     <link rel="preconnect" href="https://icons.maptoolkit.org" crossorigin />
   </Fragment>
