@@ -266,6 +266,63 @@ export function parseSnow(html: string): SnowStation[] {
   if (!byName.size) throw new Error('Snow table missing');
   return [...byName.values()];
 }
+// Avalanche bulletins as CAAMLv6 JSON, from the EAWS platforms: ARSO (in Slovenian) and the services of the
+// bordering regions, Carinthia, Styria and Friuli Venezia Giulia (in English; none offers Slovenian). Each is
+// published once a day at about 17:00. A bulletin covers a group of regions with the same danger; regions in no
+// bulletin have no rating. Danger levels 1–5 (low … very_high); 0 is "no snow".
+export const avalancheUrls = {
+  SI: 'https://static.si.lawinen-warnung.eu/bulletins/latest/SI_sl_CAAMLv6.json',
+  'AT-02': 'https://avalanche.report/bulletins/latest/AT-02_en_CAAMLv6.json',
+  'AT-06': 'https://static.at-06.lawinen-warnung.eu/bulletins/latest/AT-06_en_CAAMLv6.json',
+  'IT-36': 'https://bollettini.aineva.it/albina_files/latest/IT-36_en_CAAMLv6.json',
+} as const;
+export const avalancheLevels: Record<string, number> = { no_snow: 0, low: 1, moderate: 2, considerable: 3, high: 4, very_high: 5 };
+// Elevation bounds are metres ("1600") or "treeline".
+export interface AvalancheElevation { above?: string; below?: string; }
+// period: all_day, or earlier / later (morning / afternoon).
+export interface AvalancheRating { level: number; elevation: AvalancheElevation | null; period: string; }
+export interface AvalancheProblem { type: string; elevation: AvalancheElevation | null; aspects: string[]; period: string; }
+// Observers' field photos of the current conditions ("Trenutne razmere" on the bulletin page); date: YYYY-MM-DD.
+export interface AvalanchePhoto { url: string; by: string; date: string; region: string; place: string; }
+export interface AvalancheBulletin {
+  regions: string[]; validUntil: string; level: number; ratings: AvalancheRating[]; problems: AvalancheProblem[];
+  highlights: string; activity: string; snowpack: string; weather: string; tendency: string; photos: AvalanchePhoto[];
+}
+export interface Avalanche { publishedAt: string; bulletins: AvalancheBulletin[]; }
+// The parts of a CAAMLv6 bulletin used here; every field may be missing.
+interface CaamlBounds { lowerBound?: string; upperBound?: string; }
+interface CaamlBulletin {
+  publicationTime?: string; validTime?: { endTime?: string }; regions?: { regionID?: string }[];
+  dangerRatings?: { mainValue?: string; elevation?: CaamlBounds; validTimePeriod?: string }[];
+  avalancheProblems?: { problemType?: string; elevation?: CaamlBounds; aspects?: string[]; validTimePeriod?: string }[];
+  avalancheActivity?: { highlights?: string; comment?: string }; snowpackStructure?: { comment?: string };
+  weatherForecast?: { comment?: string }; tendency?: { highlights?: string }[];
+  customData?: { ALBINA?: { bulletinPhotos?: { url?: string; copyright?: string; date?: string; microRegionId?: string; locationName?: string }[] } };
+}
+export function parseAvalanche(body: string): Avalanche {
+  const list: CaamlBulletin[] | undefined = JSON.parse(body)?.bulletins;
+  if (!Array.isArray(list) || !list.length) throw new Error('Avalanche bulletin missing');
+  // Texts are plain, except some services' line breaks ("<br/>"): kept as new lines, any other tag dropped.
+  const text = (value: unknown) => typeof value === 'string'
+    ? value.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').replace(/[ \t]*\n[ \t]*/g, '\n').trim() : '';
+  const elevation = (bounds?: CaamlBounds): AvalancheElevation | null =>
+    bounds?.lowerBound || bounds?.upperBound ? { ...bounds.lowerBound ? { above: String(bounds.lowerBound) } : {}, ...bounds.upperBound ? { below: String(bounds.upperBound) } : {} } : null;
+  const bulletins = list.map((b): AvalancheBulletin => {
+    const ratings = (b.dangerRatings ?? []).filter(r => text(r.mainValue) in avalancheLevels)
+      .map((r): AvalancheRating => ({ level: avalancheLevels[text(r.mainValue)], elevation: elevation(r.elevation), period: text(r.validTimePeriod) || 'all_day' }));
+    return {
+      regions: (b.regions ?? []).map(r => text(r.regionID)).filter(Boolean), validUntil: text(b.validTime?.endTime),
+      level: Math.max(-1, ...ratings.map(r => r.level)), ratings,
+      problems: (b.avalancheProblems ?? []).map((p): AvalancheProblem => ({ type: text(p.problemType), elevation: elevation(p.elevation), aspects: Array.isArray(p.aspects) ? p.aspects.map(String) : [], period: text(p.validTimePeriod) || 'all_day' })),
+      highlights: text(b.avalancheActivity?.highlights), activity: text(b.avalancheActivity?.comment), snowpack: text(b.snowpackStructure?.comment),
+      weather: text(b.weatherForecast?.comment), tendency: (Array.isArray(b.tendency) ? b.tendency : []).map(t => text(t.highlights)).filter(Boolean).join(' '),
+      photos: (b.customData?.ALBINA?.bulletinPhotos ?? []).filter(p => /^https:\/\/[^\s"'<>]+$/.test(text(p.url)))
+        .map(p => ({ url: text(p.url), by: text(p.copyright), date: text(p.date), region: text(p.microRegionId), place: text(p.locationName) })),
+    };
+  }).filter(b => b.regions.length && b.level >= 0);
+  if (!bulletins.length) throw new Error('Avalanche bulletin has no rated regions');
+  return { publishedAt: list.map(b => text(b.publicationTime)).filter(Boolean).sort().at(-1) ?? '', bulletins };
+}
 // ARSO river gauges (hidro_podatki_zadnji.xml, every 30 min): only those that measure flow. ARSO rates each flow
 // ("mali pretok", "običajni pretok" …) and gives the flows of its three flood warning levels.
 export const riverUrl = 'https://www.arso.gov.si/xml/vode/hidro_podatki_zadnji.xml';
@@ -377,6 +434,9 @@ export function sourceFor(key: string, anchor?: string): Source | null {
   const webcam=key.match(/^webcam:(METEO-\d{1,6}_(?:n|ne|e|se|s|sw|w|nw))$/);
   if (webcam) return { url:`${ARSO}/uploads/probase/www/observ/webcam/json/sl/webcam_${webcam[1]}_data.json`, interval:600, parse:body=>parseWebcams(`{"series":${body}}`) };
   if (key === 'snow') return { url:snowUrl, interval:1800, parse:parseSnow };
+  if (key === 'avalanche') return { url:avalancheUrls.SI, interval:1800, parse:parseAvalanche };
+  const avalanche = key.match(/^avalanche:(AT-02|AT-06|IT-36)$/);
+  if (avalanche) return { url:avalancheUrls[avalanche[1] as keyof typeof avalancheUrls], interval:1800, parse:parseAvalanche };
   if (key === 'rivers') return { url:riverUrl, interval:1800, parse:parseRivers };
   if (key === 'sounding') return { url:`${ARSO}/uploads/probase/www/observ/upper/sigps_ljubljana-bezigrad_zoom.png`, interval:1800, image:true };
   const [type,id] = key.split(':');

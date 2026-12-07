@@ -2,7 +2,7 @@
 
 Vremenska mreža za outdoor: paragliding weather for Slovenia. Live at https://agregator.app/ (`site` in `astro.config.mjs`).
 
-- `/`: map of wind stations (vetr.si, Skytech, ARSO, Luftar). Tap a site for its wind graph. The layer bar (right edge on phones, bottom on desktop) switches the layer: wind, webcams (ARSO images and link-only Alpejadran cameras), snow (ARSO's snow depth and new snow) or rivers (ARSO's river flows).
+- `/`: map of wind stations (vetr.si, Skytech, ARSO, Luftar). Tap a site for its wind graph. The layer bar (right edge on phones, bottom on desktop) switches the layer: wind, webcams (ARSO images and link-only Alpejadran cameras), snow (ARSO's snow depth and new snow, and the avalanche danger by region from ARSO's bulletin and those of Carinthia, Styria and Friuli Venezia Giulia) or rivers (ARSO's river flows).
 - `/napoved/`: ARSO and Zaladin forecasts, sounding, thermals, radar.
 
 Astro + Tailwind + Cloudflare Workers. The Worker (`src/worker.ts`) fetches and caches all sources, so every user shares one copy and providers get few requests.
@@ -17,7 +17,7 @@ npm run dev:fake -- --host   # made-up wind history for the map's time slider
 
 The map's time slider uses the last 3 h of readings, which the Worker records from each station listing (a cron checks the listings every 10 min). In dev the cron doesn't run, so `dev:fake` makes up a history from the current readings.
 
-Refresh the ARSO webcam list (`public/webcams.json`) with `node scripts/webcams.mjs`. Alpejadran links, coordinates and elevations are kept in `src/lib/alpejadran-cameras.ts`; no Alpejadran camera images are fetched or embedded. Their logo (`src/assets/logos/alpejadran.png`, from alpejadran.si) links to their site under each camera's button.
+Refresh the ARSO webcam list (`public/webcams.json`) with `node scripts/webcams.mjs`. The avalanche regions' outlines (`public/avalanche-regions.json`: Slovenia and the neighbouring services' regions on the Slovenian border; EAWS, CC0) change rarely; remake them with `node scripts/avalanche-regions.mjs`. The bulletins themselves are CAAMLv6 JSON from the EAWS platforms (`avalancheUrls` in `src/lib/sources.ts`), fetched by the Worker; ARSO's in Slovenian, the others in English. Alpejadran links, coordinates and elevations are kept in `src/lib/alpejadran-cameras.ts`; no Alpejadran camera images are fetched or embedded. Their logo (`src/assets/logos/alpejadran.png`, from alpejadran.si) links to their site under each camera's button.
 
 The logo is `src/components/Logo.astro`, the app icon `public/favicon.svg`. After changing the icon, remake the PNG icons and the link preview image (`public/og.png`) with `node scripts/icons.mjs`.
 

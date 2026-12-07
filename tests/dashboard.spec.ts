@@ -307,7 +307,7 @@ test('Zemljevid: the camera layer reaches the Alpejadran camera in Croatia',asyn
   await expect(page.getByRole('link',{name:'Poglej spletno kamero',exact:true})).toHaveAttribute('href',
     'https://alpejadran.si/cam/Sveti-Gaudent-na-Osor%C5%A1%C4%8Dici-274-m');
 });
-test('Zemljevid: snow layer shows ARSO stations with snow as bar charts, without rain; on desktop a tap opens a bubble, for wind stations too',async({page})=>{
+test('Zemljevid: snow layer shows ARSO stations with snow as pills (depth, new snow), without rain; a tap opens its readings',async({page})=>{
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   // Fixed readings: live ones are often all 0.
@@ -323,29 +323,96 @@ test('Zemljevid: snow layer shows ARSO stations with snow as bar charts, without
   const button=page.getByRole('button',{name:'Sneg',exact:true});
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed','true');
-  const kredarica=page.getByRole('button',{name:/^Kredarica · snežna odeja 120 cm/});
+  const kredarica=page.getByRole('button',{name:'Kredarica · novi sneg 15 cm/24 h · snežna odeja 120 cm'});
   await expect(kredarica).toBeVisible();
   await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeHidden();
-  await expect(kredarica.locator('[style*="height"]')).toHaveCount(2);
+  await expect(kredarica).toHaveText('120 cm+15'); // depth, and new snow in blue
   await expect(page.getByRole('button',{name:/^Vogel · /})).toHaveCount(0); // rain only
   await expect(page.getByRole('button',{name:/^Ljubljana · /})).toHaveCount(0);
-  // Desktop: it opens in a bubble above the marker.
-  await kredarica.click();
-  const bubble=page.locator('.maplibregl-popup');
-  await expect(bubble.locator('#site-name')).toHaveText('Kredarica');
-  await expect(bubble.locator('#site-card tr')).toHaveCount(2);
-  await expect(bubble).toContainText('15 cm/24 h');
+  // A tap opens both readings with their times in the panel.
+  await kredarica.dispatchEvent('click');
+  const panel=page.locator('#site');
+  await expect(panel.locator('#site-name')).toHaveText('Kredarica');
+  await expect(panel.locator('#site-card tr')).toHaveCount(2);
+  await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
   await page.keyboard.press('Escape');
-  await expect(bubble).toHaveCount(0);
-  await expect(page.locator('#site')).toBeHidden();
+  await expect(panel).toBeHidden();
   await page.getByRole('button',{name:'Veter',exact:true}).click();
   await expect(kredarica).toHaveCount(0);
-  // A wind station opens in the bubble too.
-  await page.locator('.maplibregl-marker[title^="Krvavec"]').first().dispatchEvent('click');
-  await expect(bubble.locator('#site-name')).toContainText('Krvavec');
-  await expect(bubble.locator('#site-wind')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test('Zemljevid: snow layer shows avalanche danger by region; a region or its badge opens the bulletin',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  const errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  // Fixed bulletin: Savinjske Alpe split by height and time of day, Kamniške and Zahodne Julijske Alpe low; the rest unrated.
+  const now=Date.now(),until=new Date(now+86400000).toISOString();
+  const data={publishedAt:new Date(now-3600000).toISOString(),bulletins:[
+    {regions:['SI-4'],validUntil:until,level:3,ratings:[{level:2,elevation:{below:'treeline'},period:'earlier'},{level:3,elevation:{above:'treeline'},period:'later'}],
+      problems:[{type:'wet_snow',elevation:{above:'1800'},aspects:['S','SE'],period:'later'}],highlights:'Popoldne mokri plazovi',activity:'Ob otoplitvi …',snowpack:'',weather:'Toplo.',tendency:'',
+      photos:[{url:'https://static.si.lawinen-warnung.eu/media_files/SI/test.webp',by:'Opazovalec',date:'2026-11-28',region:'SI-4',place:'Korošica'}]},
+    {regions:['SI-3','SI-6'],validUntil:until,level:1,ratings:[{level:1,elevation:null,period:'all_day'}],problems:[],highlights:'',activity:'',snowpack:'',weather:'',tendency:'',photos:[]},
+  ]};
+  await page.route('**/api/source?key=avalanche',route=>route.fulfill({json:{data,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
+  // Bordering services: Friuli has Kanin at 4 (in English); Carinthia and Styria are down, the rest still shows.
+  const friuli={publishedAt:data.publishedAt,bulletins:[{regions:['IT-36-UD-04'],validUntil:until,level:4,ratings:[{level:4,elevation:null,period:'all_day'}],
+    problems:[{type:'new_snow',elevation:{above:'1500'},aspects:[],period:'all_day'}],highlights:'Heavy snowfall.',activity:'Line one.\nLine two.',snowpack:'',weather:'',tendency:'',photos:[]}]};
+  await page.route('**/api/source?key=avalanche%3AIT-36',route=>route.fulfill({json:{data:friuli,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
+  await page.route(/api\/source\?key=avalanche%3AAT-0[26]/,route=>route.fulfill({status:502,body:'down'}));
+  let photoLoaded=false;
+  await page.route('**/media_files/SI/test.webp',route=>{photoLoaded=true;return route.fulfill({status:404});});
+  await page.goto(base);
+  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
+  await page.getByRole('button',{name:'Sneg',exact:true}).click();
+  expect(photoLoaded).toBe(false);
+  const savinjske=page.getByRole('button',{name:'Nevarnost plazov: Savinjske Alpe in Koroška · 3 znatna'});
+  await expect(savinjske).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Nevarnost plazov: Kamniške Alpe · 1 majhna/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Nevarnost plazov: /})).toHaveCount(3); // unrated regions: no badge
+  await expect(page.locator('#avalanche-legend')).toBeVisible();
+  await expect(page.locator('#list-items')).toContainText('Nevarnost plazov');
+  await expect(page.locator('#list-items')).toContainText('Moker sneg nad 1800 m');
+  // The badge opens the bulletin: highest level, the split, the problem with its slopes, the texts.
+  await savinjske.click();
+  const panel=page.locator('#site');
+  await expect(panel.locator('#site-name')).toHaveText('Savinjske Alpe in Koroška');
+  await expect(panel.locator('#site-card')).toContainText('3 · Znatna');
+  await expect(panel.locator('#site-card')).toContainText('Zmerna · pod gozdno mejo · dopoldne');
+  await expect(panel.locator('#site-card')).toContainText('Znatna · nad gozdno mejo · popoldne');
+  await expect(panel.locator('#site-card [aria-label="Pobočja: S, SE"]')).toHaveCount(1);
+  await expect(panel.locator('#site-card')).toContainText('Popoldne mokri plazovi');
+  await expect(panel.locator('#site-thanks [data-source="arso"]')).toBeVisible();
+  // Observers' photos ("Trenutne razmere"), linked to the full photo; loaded only once a panel is open.
+  const photo=panel.locator('[aria-label="Trenutne razmere"] figure');
+  await expect(photo.locator('figcaption')).toHaveText('Korošica · 28. 11. · © Opazovalec');
+  await expect(photo.locator('a')).toHaveAttribute('href','https://static.si.lawinen-warnung.eu/media_files/SI/test.webp');
   await page.locator('#site-close').click();
-  await expect(bubble).toHaveCount(0);
+  // A tap on the region itself (beside its badge) opens it too.
+  const box=(await savinjske.boundingBox())!;
+  await page.mouse.click(box.x+box.width/2-30,box.y+box.height/2+15);
+  await expect(panel.locator('#site-name')).toHaveText('Savinjske Alpe in Koroška');
+  await page.locator('#site-close').click();
+  // A bordering region has no badge or list row; tapping it opens its panel, linked to its own service.
+  await expect(page.getByRole('button',{name:/^Nevarnost plazov: Kanin/})).toHaveCount(0);
+  await expect(page.locator('#list-items')).not.toContainText('Kanin');
+  // Reopen centred on Kanin (the Sneg layer is remembered), and tap the map's middle.
+  await page.evaluate(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.459,46.392],zoom:10})));
+  await page.reload();
+  await expect(page.getByRole('button',{name:/^Nevarnost plazov: Zahodne Julijske Alpe/})).toBeAttached({timeout:45000});
+  await page.waitForTimeout(1500); // the region fill is drawn once the map style is in
+  await page.mouse.click(640,400);
+  await expect(panel.locator('#site-name')).toHaveText('Kanin');
+  await expect(panel.locator('#site-meta')).toContainText('FVG · AINEVA');
+  await expect(panel.locator('#site-card')).toContainText('4 · Velika');
+  await expect(panel.locator('#site-card')).toContainText('Novi sneg');
+  await expect(panel.locator('#site-card')).toContainText('v angleščini');
+  await expect(panel.locator('#site-thanks')).toBeHidden(); // ARSO's thanks only on Slovenian regions
+  await expect(panel.locator('#site-card [lang="en"]').first()).toContainText('Heavy snowfall.');
+  await page.locator('#site-close').click();
+  // Other layers: no regions, no legend.
+  await page.getByRole('button',{name:'Veter',exact:true}).click();
+  await expect(savinjske).toHaveCount(0);
+  await expect(page.locator('#avalanche-legend')).toBeHidden();
   expect(errors).toEqual([]);
 });
 test('Zemljevid: rivers layer shows ARSO flows with a rating dot; tapping one opens its readings',async({page})=>{

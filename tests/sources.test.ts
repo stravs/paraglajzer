@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inGorenjska } from '../src/lib/gorenjska.ts';
-import { parseVetr, parseSkytech, parseFrames, parseThermals, parseArso, parseArsoHistory, parseLuftarHistory, keepMissing, nextVetrCheck, arsoStations, ljubljanaTime, clockSkew, sourceFor, parseSnow, parseRivers } from '../src/lib/sources.ts';
+import { parseVetr, parseSkytech, parseFrames, parseThermals, parseArso, parseArsoHistory, parseLuftarHistory, keepMissing, nextVetrCheck, arsoStations, ljubljanaTime, clockSkew, sourceFor, parseSnow, parseRivers, parseAvalanche } from '../src/lib/sources.ts';
 
 test('vetr exposes only normalized weather, not device credentials',()=>{
   const data=[{station:{active:true,name:'test',full_name:'Test',imsi:'secret'},prefsData:{prefs:{send_data_interval_min:'20',phoneNum:'secret'}},windData:{avg:0,max:2,dir:0,timestamp:'2026-10-26T12:00:00+01:00'}}];
@@ -175,4 +175,40 @@ test('ARSO river gauges: only those with a flow, with its rating and flood level
   const rivers=parseRivers(`<arsopodatki>${station('1100','<pretok>43.4</pretok>')}${station('1200','')}</arsopodatki>`);
   assert.deepEqual(rivers,[{id:'1100',river:'Kučnica',place:'Cankova',location:[46.1,14.5],observedAt:'2026-07-06T20:00:00.000Z',flow:43.4,rating:'mali pretok',level:54,temperature:9.7,floodFlows:[600,905,1180]}]);
   assert.throws(()=>parseRivers('<html>changed</html>'));
+});
+
+test('avalanche bulletin: regions, highest level, height and time splits, problems and texts',()=>{
+  // Today's ARSO bulletin (trimmed), and a made-up second one split by height and by morning/afternoon.
+  const body=JSON.stringify({bulletins:[
+    {publicationTime:'2026-12-06T16:00:00Z',validTime:{startTime:'2026-12-06T16:00:00Z',endTime:'2026-12-07T16:00:00Z'},
+      regions:[{regionID:'SI-1',name:'Zahodne Karavanke'},{regionID:'SI-3',name:'Kamniške Alpe'}],
+      dangerRatings:[{mainValue:'low',validTimePeriod:'all_day'}],
+      avalancheProblems:[{problemType:'wind_slab',elevation:{lowerBound:'1600'},validTimePeriod:'all_day',aspects:['N','W','NE','E','NW']}],
+      avalancheActivity:{highlights:' Manjši snežni zameti v bližini grebenov ',comment:'Predvsem v bližini grebenov. <br/> Ponekod <b>še</b> …'},
+      snowpackStructure:{comment:'V gorah je snega razmeroma malo.'},weatherForecast:{comment:'Popoldne se bo jasnilo.'},
+      tendency:[{highlights:'Nadaljevalo se bo suho vreme.',tendencyType:'steady'}],
+      customData:{ALBINA:{bulletinPhotos:[{url:'https://static.si.lawinen-warnung.eu/media_files/SI/a.webp',copyright:'Klemen Štular',date:'2026-11-28',microRegionId:'SI-7',locationName:'Žleb pod Kredarico'},{url:'javascript:alert(1)'}]}}},
+    {publicationTime:'2026-12-06T16:00:00Z',validTime:{endTime:'2026-12-07T16:00:00Z'},regions:[{regionID:'SI-7'}],
+      dangerRatings:[{mainValue:'moderate',elevation:{upperBound:'treeline'},validTimePeriod:'earlier'},{mainValue:'considerable',elevation:{lowerBound:'treeline'},validTimePeriod:'later'}],
+      avalancheProblems:[{problemType:'wet_snow',validTimePeriod:'later',aspects:['S']}]},
+    {regions:[{regionID:'SI-12'}],dangerRatings:[{mainValue:'no_rating'}]},
+  ]});
+  const {publishedAt,bulletins}=parseAvalanche(body);
+  assert.equal(publishedAt,'2026-12-06T16:00:00Z');
+  assert.equal(bulletins.length,2); // no_rating only: left out
+  const [low,split]=bulletins;
+  assert.deepEqual(low.regions,['SI-1','SI-3']);assert.equal(low.level,1);assert.equal(low.validUntil,'2026-12-07T16:00:00Z');
+  assert.deepEqual(low.problems,[{type:'wind_slab',elevation:{above:'1600'},aspects:['N','W','NE','E','NW'],period:'all_day'}]);
+  assert.equal(low.highlights,'Manjši snežni zameti v bližini grebenov');
+  assert.equal(low.activity,'Predvsem v bližini grebenov.\nPonekod še …'); // <br/> as a new line, other tags dropped
+  assert.equal(low.tendency,'Nadaljevalo se bo suho vreme.');
+  assert.deepEqual(low.photos,[{url:'https://static.si.lawinen-warnung.eu/media_files/SI/a.webp',by:'Klemen Štular',date:'2026-11-28',region:'SI-7',place:'Žleb pod Kredarico'}]); // only https links
+  assert.deepEqual(split.photos,[]);
+  assert.equal(split.level,3); // the map uses the highest level
+  assert.deepEqual(split.ratings,[{level:2,elevation:{below:'treeline'},period:'earlier'},{level:3,elevation:{above:'treeline'},period:'later'}]);
+  assert.deepEqual(split.problems[0],{type:'wet_snow',elevation:null,aspects:['S'],period:'later'});
+  assert.throws(()=>parseAvalanche('<!doctype html>'));
+  assert.throws(()=>parseAvalanche(JSON.stringify({bulletins:[]})));
+  assert.ok(sourceFor('avalanche'));assert.ok(sourceFor('avalanche:AT-02'));assert.ok(sourceFor('avalanche:IT-36'));
+  assert.equal(sourceFor('avalanche:AT-07'),null); // only the bordering services
 });

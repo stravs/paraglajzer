@@ -1,9 +1,9 @@
-import { AttributionControl,LngLatBounds,Map as MapLibre,Marker,NavigationControl,setWorkerUrl,type LngLatLike,type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl,LngLatBounds,Map as MapLibre,Marker,NavigationControl,setWorkerUrl,type GeoJSONSourceSpecification,type LngLatLike,type StyleSpecification } from 'maplibre-gl';
 import { LogoControl } from '@maptoolkit/maplibre-logo-control';
 import '@maptoolkit/maplibre-logo-control/style.css';
 // MapLibre finds its worker next to its own module, which Vite moves; point it at the real file.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import type { Station,SnowStation,Reading,RiverStation,WebcamFrame } from '../lib/sources';
+import type { Station,SnowStation,Reading,RiverStation,WebcamFrame,Avalanche,AvalancheBulletin } from '../lib/sources';
 import type { WindSample } from '../lib/history';
 import { stationSpots } from '../lib/station-spots';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
@@ -11,6 +11,7 @@ import { $,escape,date,freshness,read,save,source,sourceLabel,startPolling,type 
 import { windCharts,sampleReading,windColor } from './wind-charts';
 import { trailHours,type Trail } from '../lib/trail';
 import { windRose } from './rose';
+import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,legendRows,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
 import type { WindRose } from '../lib/rose';
 
 // Flat, north-up Maptoolkit map (hillshaded, with contours): no tilt or rotation, so arrows keep true
@@ -64,6 +65,8 @@ const map=new MapLibre({
   transformStyle:(_previous,next)=>trimStyle(next),
 });
 map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
+// Resolves once the style is in, so layers of our own (avalanche regions) can be added.
+const mapLoaded=new Promise<void>(resolve=>map.once('load',()=>resolve()));
 map.on('moveend',()=>{
   const {lng,lat}=map.getCenter();
   save('mapView',{center:[+lng.toFixed(5),+lat.toFixed(5)],zoom:+map.getZoom().toFixed(2)});
@@ -298,29 +301,27 @@ async function loadCameras() {
     });
   })})).concat(linked);
 }
-// Each station is a small bar chart of its non-zero readings: snow depth and new snow, each bar with its
-// value under it (unit in the title and card). Bar height grows with the square root of the value, full at the
-// cap, so small amounts still show. Stations with all readings 0 or missing are left out.
+// Each station is a pill like the list row: a snowflake, the snow depth and, in blue, the new snow ("55 cm +15").
+// Stations with all readings 0 or missing are left out. The panel has both readings with their times.
 const snowBars=[
-  {key:'newSnow',title:'Novi sneg',unit:'cm',cap:50,color:'bg-sky-300'},
-  {key:'depth',title:'Snežna odeja',unit:'cm',cap:200,color:'bg-sky-600'},
+  {key:'newSnow',title:'Novi sneg',unit:'cm',color:'bg-sky-300'},
+  {key:'depth',title:'Snežna odeja',unit:'cm',color:'bg-sky-600'},
 ] as const;
-async function loadSnow() {
+async function snowItems() {
   const {data}=await source<SnowStation[]>('snow');
   if(!data)throw new Error('Snow unavailable');
   const amount=(reading:Reading|null,unit:string)=>reading?`${reading.value} ${unit}${reading.hours?`/${reading.hours} h`:''}`:'—';
   const flake='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-sky-600" aria-hidden="true"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>';
   return data.filter(station=>snowBars.some(bar=>station[bar.key]?.value)).map((station):Item=>{
-    const bars=snowBars.filter(bar=>station[bar.key]?.value).map(bar=>{
-      const {value}=station[bar.key]!,height=Math.max(4,Math.round(48*Math.sqrt(Math.min(value,bar.cap)/bar.cap)));
-      return `<span class="flex flex-col items-center gap-0.5"><span class="w-4 rounded-t-sm ${bar.color}" style="height:${height}px"></span>
-        <span class="text-xs leading-4 font-semibold tabular-nums">${value}</span></span>`;
-    }).join('');
+    const {depth:d,newSnow:n}=station;
+    const pill=`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-sky-600" aria-hidden="true"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>`
+      +(d?.value?`<span>${d.value}<span class="font-normal text-zinc-500"> cm</span></span>`:'')
+      +(n?.value?`<span class="text-sky-600">+${n.value}${d?.value?'':'<span class="font-normal"> cm</span>'}</span>`:'');
     const name=`${station.name} · ${snowBars.map(bar=>`${bar.title.toLowerCase()} ${amount(station[bar.key],bar.unit)}`).join(' · ')}`;
     const {depth,newSnow}=station,at=depth?.at??newSnow?.at;
-    const row={group:'',title:station.name,sub:at?date(at):'',icon:flake,
+    const row={group:'Snežna odeja',title:station.name,sub:at?date(at):'',icon:flake,
       value:`${depth?.value?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
-    return {row,marker:overlayMarker(station.location,'flex items-end gap-1.5 rounded-md px-1.5 pt-1.5 pb-0.5 text-zinc-900',bars,name,marker=>{
+    return {row,marker:overlayMarker(station.location,'flex items-center gap-1 rounded-full px-2 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,marker=>{
       const rows=snowBars.map(bar=>{
         const reading=station[bar.key];
         return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
@@ -330,6 +331,89 @@ async function loadSnow() {
         `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>`);
     })};
   });
+}
+// ---- Avalanche danger (ARSO and the bordering services) ----
+// On the Sneg layer with the snow stations: each region coloured by its danger level (the highest, when it
+// differs by height or time of day; grey once its bulletin has expired), under the map's labels. Slovenian
+// regions also get a badge with the level at their middle and a list row; the neighbouring services' regions on the
+// Slovenian border (Karavanke, Koralpe, Julian Alps and prealps in Friuli) only the colour. Tapping any
+// rated region, or a badge, opens its panel (avalanche.ts). Unrated regions get only a faint outline. Each
+// service is a source of its own, so one that is down leaves the others. Outlines: public/avalanche-regions.json
+// (scripts/avalanche-regions.mjs).
+type Ring=[number,number][];
+interface RegionFeature {type:'Feature';properties:{id:string;name:string;provider:AvalancheProvider};geometry:{type:'MultiPolygon';coordinates:Ring[][]}}
+// The badge spot: the centroid of the region's largest ring ([lat, lon]).
+function regionMiddle(geometry:RegionFeature['geometry']):[number,number] {
+  let best:[number,number]=[0,0],bestArea=-1;
+  for(const [ring] of geometry.coordinates){
+    let area=0,x=0,y=0;
+    ring.forEach(([x1,y1],i)=>{const [x2,y2]=ring[(i+1)%ring.length],cross=x1*y2-x2*y1;area+=cross;x+=(x1+x2)*cross;y+=(y1+y2)*cross;});
+    if(Math.abs(area)>bestArea){bestArea=Math.abs(area);best=[y/(3*area),x/(3*area)];}
+  }
+  return best;
+}
+// Per rated region: its bulletin and how to open its panel (at a map point, for regions without a badge).
+const avalancheRegions=new Map<string,{item?:Item;open:(at:LngLatLike)=>void}>();
+async function loadAvalanche():Promise<Item[]> {
+  const providers=Object.entries(avalancheProviders) as [AvalancheProvider,typeof avalancheProviders[AvalancheProvider]][];
+  const [regions,...results]=await Promise.all([
+    fetch('/avalanche-regions.json').then(r=>r.json() as Promise<{features:RegionFeature[]}>),
+    ...providers.map(([,{key}])=>source<Avalanche>(key).then(({data})=>data,()=>null)),
+  ]);
+  if(results.every(data=>!data))throw new Error('Avalanche bulletins unavailable');
+  // A region's bulletin comes from its own service (Carinthia's file also covers parts of Tyrol, for example).
+  const byRegion=new Map<string,AvalancheBulletin>();
+  providers.forEach(([provider],i)=>{for(const bulletin of results[i]?.bulletins??[])for(const id of bulletin.regions)if(id.startsWith(provider))byRegion.set(id,bulletin);});
+  avalancheRegions.clear();
+  const items:Item[]=[];
+  for(const {properties:{id,name,provider},geometry} of regions.features){
+    const bulletin=byRegion.get(id);
+    if(!bulletin)continue;
+    const {name:issuer,url,english}=avalancheProviders[provider],level=bulletin.level,isStale=stale(bulletin);
+    const meta=`<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline">${escape(issuer)}</a> · plazovi · ${isStale?'<span class="text-amber-700">zastarelo</span>':`velja do ${escape(date(bulletin.validUntil))}`}`;
+    const show=(marker:Marker)=>openCard(marker,name,meta,avalancheCard(bulletin,english),provider==='SI'?'arso':null);
+    const label=`Nevarnost plazov: ${name} · ${level} ${dangerNames[level].toLowerCase()}`;
+    if(provider!=='SI'){
+      // No badge: a marker that never goes on the map, at the tapped point, carries the panel.
+      avalancheRegions.set(id,{open:at=>show(overlayMarker([0,0],'',levelBadge(level,isStale),label,show).setLngLat(at))});
+      continue;
+    }
+    const marker=overlayMarker(regionMiddle(geometry),'grid place-items-center rounded-md p-0.5',levelBadge(level,isStale),label,show);
+    const item={marker,row:{group:'Nevarnost plazov',title:name,sub:problemsLine(bulletin.problems)||'Brez posebnih problemov',fade:isStale,
+      icon:levelBadge(level,isStale),value:`${level}<span class="font-normal text-zinc-500"> · ${dangerNames[level]}</span>`}};
+    avalancheRegions.set(id,{item,open:()=>markerButton(marker).click()});
+    items.push(item);
+  }
+  // The coloured regions, once the map style is in; drawn under the first label layer.
+  await mapLoaded;
+  const features=regions.features.map(feature=>{
+    const bulletin=byRegion.get(feature.properties.id);
+    return {...feature,properties:{...feature.properties,color:!bulletin?'':stale(bulletin)?staleColor:dangerColors[bulletin.level]}};
+  });
+  const below=map.getStyle().layers.find(layer=>layer.type==='symbol')?.id;
+  const visibility=layer==='snow'?'visible':'none';
+  if(!map.getSource('avalanche'))map.addSource('avalanche',{type:'geojson',data:{type:'FeatureCollection',features} as GeoJSONSourceSpecification['data']});
+  map.addLayer({id:'avalanche-fill',type:'fill',source:'avalanche',filter:['!=',['get','color'],''],layout:{visibility},paint:{'fill-color':['get','color'],'fill-opacity':0.35}},below);
+  map.addLayer({id:'avalanche-line',type:'line',source:'avalanche',layout:{visibility},paint:{'line-color':'#3f3f46','line-opacity':0.45,'line-width':1}},below);
+  return items;
+}
+function showAvalanche(on:boolean) {
+  for(const id of ['avalanche-fill','avalanche-line'])if(map.getLayer(id))map.setLayoutProperty(id,'visibility',on?'visible':'none');
+  $('avalanche-legend').hidden=!on;
+}
+// The rated region under a map click, if any.
+function avalancheAt(point:{x:number;y:number}) {
+  if(layer!=='snow'||!map.getLayer('avalanche-fill'))return null;
+  const id=map.queryRenderedFeatures([point.x,point.y],{layers:['avalanche-fill']})[0]?.properties?.id;
+  return id?avalancheRegions.get(id)??null:null;
+}
+for(const [event,cursor] of [['mouseenter','pointer'],['mouseleave','']] as const)map.on(event,'avalanche-fill',()=>{map.getCanvas().style.cursor=cursor;});
+$('avalanche-legend').insertAdjacentHTML('beforeend',legendRows());
+// Snow stations and avalanche regions; the layer fails only when both do.
+async function loadSnow():Promise<Item[]> {
+  const [snow,avalanche]=await Promise.allSettled([snowItems(),loadAvalanche()]);
+  if(snow.status==='rejected'&&avalanche.status==='rejected')throw snow.reason;
+  return [...avalanche.status==='fulfilled'?avalanche.value:[],...snow.status==='fulfilled'?snow.value:[]];
 }
 // River flow in m³/s: small flows with more decimals. The dot: amber low, blue normal, dark blue high, red at or
 // above ARSO's first flood warning level, grey unrated.
@@ -372,7 +456,7 @@ function hideStations() {
 async function showLayer() {
   const shown=layer;
   closePanel();hideStations();
-  $('time').classList.toggle('hidden!',layer!=='wind');$('river-legend').hidden=layer!=='rivers';
+  $('time').classList.toggle('hidden!',layer!=='wind');$('river-legend').hidden=layer!=='rivers';showAvalanche(layer==='snow');
   for(const [name,overlay] of Object.entries(overlays))if(name!==layer)for(const {marker} of overlay.items)marker.remove();
   if(layer==='wind')return;
   const overlay=overlays[layer];
@@ -581,8 +665,11 @@ bar.addEventListener('touchend',event=>{
 // detail is 0 when the button is activated from the keyboard.
 $('site-close').addEventListener('click',event=>closePanel(event.detail===0));
 // Clicking or tapping empty map closes the panel (not a marker; drags are not clicks).
+// On the Sneg layer a click on a rated avalanche region opens that region instead.
 map.on('click',event=>{
-  if(!(event.originalEvent.target as Element).closest('.maplibregl-marker'))closePanel();
+  if((event.originalEvent.target as Element).closest('.maplibregl-marker'))return;
+  const region=avalancheAt(event.point);
+  if(region)region.open(event.lngLat);else closePanel();
 });
 addEventListener('keydown',event=>{if(event.key==='Escape')closePanel(true);});
 // Reading under the pointer: the sample whose x position on the graph is nearest.
