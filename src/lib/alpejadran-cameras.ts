@@ -1,4 +1,4 @@
-// Camera pages from https://alpejadran.eu/sitemap.aspx, with [latitude, longitude] from the provider's map.
+// Camera pages from https://alpejadran.si/sitemap.aspx, with [latitude, longitude] from the provider's map.
 // Jamnik pins use the church and village as landmarks; the exact mounts aren't listed.
 // The Triglav view is filmed from Orožnova koča, so use the hut's coordinates and elevation.
 // Keep links to the original pages, not to the camera media.

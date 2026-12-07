@@ -40,9 +40,7 @@ test('Napoved: five regional charts plus the Ljubljana sounding, region switch, 
   // Text forecast and radar are shown without opening anything.
   await expect(page.locator('#aviation-text')).not.toHaveText('Nalaganje…',{timeout:30000});
   await expect(page.locator('#radar-image img')).toHaveCount(2,{timeout:30000});
-  // Phones: the page links are in the hamburger menu.
-  await expect(page.getByRole('link',{name:'Zemljevid',exact:true})).toBeHidden();
-  await page.getByRole('button',{name:'Meni'}).click();
+  // Phones: both page links are in the header bar.
   await page.getByRole('link',{name:'Zemljevid',exact:true}).click();await expect(page).toHaveURL(/\/$/);
 });
 test('Zemljevid: live markers, site panel with wind graph only',async({page})=>{
@@ -101,7 +99,6 @@ test('Zemljevid: search finds a site without diacritics and opens it',async({pag
   await page.locator('#search-toggle').click();
   await page.locator('#site-search').fill('xyz nonexistent');
   await expect(page.locator('#search-results')).toContainText('Ni zadetkov.');
-  await page.getByRole('button',{name:'Meni'}).click();
   await page.getByRole('link',{name:'Napoved',exact:true}).click();await expect(page).toHaveURL(/\/napoved\//);
 });
 test('Zemljevid: search finds every layer\'s sites and switches to the picked one\'s layer',async({page})=>{
@@ -174,6 +171,8 @@ test('Zemljevid: time buttons bottom left step to an earlier time and back',asyn
 });
 test('Zemljevid: opening a station moves the map only when the station is out of sight',async({page})=>{
   await page.setViewportSize({width:1280,height:800});
+  // Zoomed in on the home sites, so far stations are out of view (the desktop start view shows them all).
+  await page.addInitScript(()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('mapView',JSON.stringify({center:[14.25,46.39],zoom:11}));}});
   await page.goto(base);
   const peter=page.locator('#list-items [data-id="vetr-peter"]');
   await expect(peter).toBeVisible({timeout:45000});
@@ -278,11 +277,14 @@ test('Zemljevid: Alpejadran cameras link to the original page without loading me
   const link=card.getByRole('link',{name:'Poglej spletno kamero',exact:true});
   await expect(card.locator('#site-name')).toHaveText('Triglavski dom na Kredarici');
   await expect(card.locator('#site-meta')).toHaveText('2515 m · Vir: Alpejadran');
-  await expect(card.locator('#site-thanks')).toBeHidden();
+  // Under the button: Alpejadran's logo, linking to its home page.
+  await expect(card.locator('#site-thanks [data-source="alpejadran"]')).toBeVisible();
+  await expect(card.locator('#site-thanks a:visible')).toHaveAttribute('href','https://alpejadran.si/');
   await expect(link).toHaveText('Poglej spletno kamero');
-  await expect(link).toHaveAttribute('href','https://alpejadran.eu/cam/Triglavski-dom-na-Kredarici-2515-m');
+  await expect(link).toHaveAttribute('href','https://alpejadran.si/cam/Triglavski-dom-na-Kredarici-2515-m');
   await expect(link).toHaveAttribute('target','_blank');
-  await expect(card.locator('img:visible, iframe, video')).toHaveCount(0);
+  // No camera images, video or frames from Alpejadran (only our copy of its logo).
+  await expect(card.locator('#site-card').locator('img, iframe, video')).toHaveCount(0);
 
   await page.locator('#site-close').click();
   await page.locator('#mode-toggle').click();
@@ -292,7 +294,7 @@ test('Zemljevid: Alpejadran cameras link to the original page without loading me
   await page.locator('#site-close').click();
   await page.locator('#list-items').getByRole('button',{name:/Dom na Vogarju.*1054 m/}).click();
   await expect(card.locator('#site-name')).toHaveText('Dom na Vogarju');
-  await expect(link).toHaveAttribute('href','https://alpejadran.eu/cam/Dom-na-Vogarju-1054-m');
+  await expect(link).toHaveAttribute('href','https://alpejadran.si/cam/Dom-na-Vogarju-1054-m');
   expect(requests).toEqual([]);
 });
 test('Zemljevid: the camera layer reaches the Alpejadran camera in Croatia',async({page})=>{
@@ -303,7 +305,7 @@ test('Zemljevid: the camera layer reaches the Alpejadran camera in Croatia',asyn
   await page.getByRole('button',{name:'Spletna kamera: Sveti Gaudent na Osorščici',exact:true}).click();
   await expect(page.locator('#site-meta')).toHaveText('274 m · Vir: Alpejadran');
   await expect(page.getByRole('link',{name:'Poglej spletno kamero',exact:true})).toHaveAttribute('href',
-    'https://alpejadran.eu/cam/Sveti-Gaudent-na-Osor%C5%A1%C4%8Dici-274-m');
+    'https://alpejadran.si/cam/Sveti-Gaudent-na-Osor%C5%A1%C4%8Dici-274-m');
 });
 test('Zemljevid: snow layer shows ARSO stations with snow as bar charts, without rain; on desktop a tap opens a bubble, for wind stations too',async({page})=>{
   const errors:string[]=[];

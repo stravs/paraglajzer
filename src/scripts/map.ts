@@ -1,4 +1,4 @@
-import { AttributionControl,Map as MapLibre,Marker,NavigationControl,setWorkerUrl,type LngLatLike,type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl,LngLatBounds,Map as MapLibre,Marker,NavigationControl,setWorkerUrl,type LngLatLike,type StyleSpecification } from 'maplibre-gl';
 import { LogoControl } from '@maptoolkit/maplibre-logo-control';
 import '@maptoolkit/maplibre-logo-control/style.css';
 // MapLibre finds its worker next to its own module, which Vite moves; point it at the real file.
@@ -43,8 +43,10 @@ function trimStyle(style:StyleSpecification):StyleSpecification {
       .map(([id,source])=>[id,id==='rgb-tiles'?{...source,tileSize:1024}:source])),
     sprite:Array.isArray(style.sprite)?style.sprite.filter(sprite=>sprite.id==='water'):style.sprite};
 }
-// Limit the map to Slovenia and nearby camera sites, including Osorščica in Croatia.
-const mapBounds:[[number,number],[number,number]]=[[12.9,44.5],[17.1,47.2]];
+// Limit the map to Slovenia and nearby camera sites, including Osorščica in Croatia. The west edge leaves room
+// for the desktop list column, which covers the map's left 320 px: without it the start view can't shift right
+// of the list, and the west of Slovenia stays hidden under it.
+const mapBounds:[[number,number],[number,number]]=[[11,44.5],[17.1,47.2]];
 // The browser remembers the last map position and reopens there. Without one (first visit, storage
 // blocked), desktop starts on all of Slovenia (all stations) and phones on the home sites
 // Sv. Peter, Stol (Karavanke) and Gozd, with the search bar at the bottom.
@@ -222,7 +224,7 @@ function ring(marker:Marker|null,on:boolean) {
   marker&&markerButton(marker).classList.toggle('ring-2',on);marker&&markerButton(marker).classList.toggle('ring-brand',on);
 }
 // A webcam or snow station in the panel: title, a small meta line (HTML) and a body (HTML).
-function openCard(marker:Marker,title:string,meta:string,body:string,thanks:'arso'|null='arso') {
+function openCard(marker:Marker,title:string,meta:string,body:string,thanks:'arso'|'alpejadran'|null='arso') {
   clearOpen();
   openMarker=marker;ring(marker,true);
   $('site-name').textContent=title;$('site-meta').innerHTML=meta;
@@ -252,9 +254,9 @@ async function loadCameras() {
   const linked=alpejadranCameras.map((cam):Item=>{
     const elevation=`${cam.elevation} m`,name=`Spletna kamera: ${cam.name}`;
     const marker=overlayMarker(cam.location,`${markerClass} text-brand hover:text-brand-dark`,icon,name,marker=>{
-      const url=`https://alpejadran.eu/cam/${encodeURIComponent(cam.slug)}`,note=cam.approximate?' · približna lokacija':'';
+      const url=`https://alpejadran.si/cam/${encodeURIComponent(cam.slug)}`,note=cam.approximate?' · približna lokacija':'';
       openCard(marker,cam.name,`${elevation} · Vir: Alpejadran${note}`,
-        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,null);
+        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,'alpejadran');
     });
     // Keep individual buttons clickable when two views share the same mounting site.
     const spot=cam.location.join(),count=seen.get(spot)??0;
@@ -377,7 +379,16 @@ async function showLayer() {
   try {overlay.items=await (overlay.task??=overlay.load());}
   catch {overlay.task=null;$('map-status').textContent=overlay.error;renderList();return;}
   // Unless another layer was picked meanwhile.
-  if(layer===shown){for(const {marker} of overlay.items)marker.addTo(map);renderList();}
+  if(layer!==shown)return;
+  for(const {marker} of overlay.items)marker.addTo(map);
+  // None of them in view (the phone start view has no snow station): zoom out to show them all.
+  const at=overlay.items.map(({marker})=>marker.getLngLat());
+  if(at.length&&!at.some(inView)){
+    const {left,right,top,bottom}=freeArea(),{clientWidth:width,clientHeight:height}=map.getContainer();
+    map.fitBounds(at.reduce((box,point)=>box.extend(point),new LngLatBounds(at[0],at[0])),
+      {padding:{left:left+40,right:width-right+40,top:top+40,bottom:height-bottom+80},maxZoom:11});
+  }
+  renderList();
 }
 // The layer bar at the bottom (index.astro): its buttons carry their layer in data-layer.
 const buttons=[...document.querySelectorAll<HTMLButtonElement>('#layers [data-layer]')];
@@ -522,7 +533,7 @@ function setPanel(open:boolean) {
   renderList(); // The desktop drawer covers part of the map.
 }
 // Under the readings, thanks to the station's data source (its block in #site-thanks).
-function showThanks(source:Station['source']|null) {
+function showThanks(source:Station['source']|'alpejadran'|null) {
   const thanks=$('site-thanks');thanks.hidden=source===null;
   for(const block of thanks.querySelectorAll<HTMLElement>('[data-source]'))block.hidden=block.dataset.source!==source;
 }
@@ -604,8 +615,8 @@ $('site-charts').addEventListener('keydown',event=>{
 addEventListener('resize',()=>{if(selected)renderHistory();});
 
 // ---- List ----
-// The open layer's stations as a list, by group (wind: region, Gorenjska first; rivers: river): first those in
-// view on the map, then, after a divider, the rest. Redrawn when the map moves. Wind rows are at the picked time like the arrows. Phones switch between map and list (#mode-toggle; the map stays under the
+// The open layer's stations as a list, by group (wind: region, Gorenjska first; rivers: river), stale ones last: first
+// those in view on the map, then, after a "Drugje" divider, the rest. Redrawn when the map moves. Wind rows are at the picked time like the arrows. Phones switch between map and list (#mode-toggle; the map stays under the
 // list); desktop shows the list as a column left of the map (index.astro). A row opens what its marker opens.
 const listItems=$('list-items');
 let mode=read<'map'|'list'>('mode','map');
@@ -626,7 +637,7 @@ function inView(at:LngLatLike) {
   return x>=left&&x<=right&&y>=top&&y<=bottom;
 }
 function renderList() {
-  const all=rows().sort((a,b)=>a.title.localeCompare(b.title,'sl'));
+  const all=rows().sort((a,b)=>Number(!!a.fade)-Number(!!b.fade)||a.title.localeCompare(b.title,'sl'));
   const near=all.filter(row=>inView(row.at)),rest=all.filter(row=>!near.includes(row));
   const byGroup=(rows:ListRow[])=>[...new Set(rows.map(row=>row.group))]
     .sort((a,b)=>Number(b==='Gorenjska')-Number(a==='Gorenjska')||a.localeCompare(b,'sl'))
@@ -636,7 +647,7 @@ function renderList() {
       <span class="grid size-7 shrink-0 place-items-center ${row.fade?'opacity-50':''}">${row.icon}</span>
       <span class="min-w-0 flex-1"><span class="block truncate font-medium">${escape(row.title)}</span><span class="block truncate text-xs text-zinc-500">${escape(row.sub)}</span></span>
       <span class="shrink-0 text-sm font-semibold tabular-nums ${row.fade?'opacity-50':''}">${row.value}</span></button></li>`).join('')}</ul></li>`;
-  const divider=near.length&&rest.length?'<li data-divider aria-hidden="true" class="h-2 border-y border-zinc-200 bg-zinc-100"></li>':'';
+  const divider=near.length&&rest.length?'<li data-divider class="border-y border-zinc-300 bg-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700">Drugje</li>':'';
   // Rows are redrawn on every update; keep keyboard focus on the same row.
   const focused=listItems.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.id:undefined;
   const empty=layer!=='wind'&&overlays[layer].task===null?overlays[layer].error:'Nalaganje…';

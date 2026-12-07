@@ -3,6 +3,27 @@ import { regionalCharts,regionalImage,thermalRegionFor,thermalRegions,type Jadra
 import { $,escape,date,source,imageSource,startPolling } from './weather';
 
 interface Thermals { issuedAt:string; items:{title:string; text:string; maxLift:number|null}[]; }
+const zone={timeZone:'Europe/Ljubljana'} as const;
+const dayKey=(time:Date)=>new Intl.DateTimeFormat('sv-SE',zone).format(time);
+// ARSO's item titles read "GORENJSKA - Napoved termike za 07.12.2026 UTC"; shown as "Danes · 7. 12.",
+// "Jutri · 8. 12." or the weekday. Other titles stay as they are.
+function thermalDay(title:string) {
+  const match=title.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if(!match)return title;
+  const [,d,m,y]=match.map(Number),day=new Date(Date.UTC(y,m-1,d,12));
+  const today=new Date(),tomorrow=new Date(Date.now()+86400000);
+  const name=dayKey(day)===dayKey(today)?'Danes':dayKey(day)===dayKey(tomorrow)?'Jutri'
+    :new Intl.DateTimeFormat('sl-SI',{weekday:'long',timeZone:'UTC'}).format(day).replace(/^./,c=>c.toUpperCase());
+  return `${name} · ${d}. ${m}.`;
+}
+// ARSO's pubDate reads "07 12 2026 4:00:00 +0000"; shown in local time as "7. 12. ob 05:00".
+function issued(value:string) {
+  const match=value.match(/^(\d{1,2}) (\d{1,2}) (\d{4}) (\d{1,2}):(\d{2}):\d{2} ([+-])(\d{2})(\d{2})$/);
+  if(!match)return value;
+  const [,d,m,y,h,min,sign,oh,om]=match,offset=(sign==='-'?-1:1)*(+oh*60+ +om);
+  const time=new Date(Date.UTC(+y,+m-1,+d,+h,+min)-offset*60000);
+  return new Intl.DateTimeFormat('sl-SI',{...zone,day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}).format(time).replace(', ',' ob ');
+}
 let thermalVersion=0;
 async function loadThermals() {
   const version=++thermalVersion;
@@ -13,8 +34,8 @@ async function loadThermals() {
   try {
     const result=await source<Thermals>(`thermal:${region}`);
     if (version!==thermalVersion) return;
-    $('thermals').innerHTML=result.data?.items.map(item=>`<div class="min-w-0 py-1"><h3 class="text-xs text-zinc-500">${escape(item.title)}</h3><p class="text-[11px] leading-6">${item.maxLift==null ? escape(item.text) : `<span class="text-lg font-medium">${item.maxLift.toFixed(1)}</span> <span class="text-[10px]">m/s</span>`}</p></div>`).join('') || 'Ni podatkov.';
-    $('thermal-meta').textContent=[result.data?`Izdano: ${result.data.issuedAt}`:'',result.error?'Napaka vira · shranjena napoved':''].filter(Boolean).join(' · ');
+    $('thermals').innerHTML=result.data?.items.map(item=>`<div class="min-w-0 py-1"><h3 class="text-xs text-zinc-500">${escape(thermalDay(item.title))}</h3><p class="text-xs leading-6">${item.maxLift==null ? escape(item.text) : `<span class="text-lg font-medium">${item.maxLift.toFixed(1)}</span> <span class="text-xs">m/s</span>`}</p></div>`).join('') || 'Ni podatkov.';
+    $('thermal-meta').textContent=[result.data?`Izdano: ${issued(result.data.issuedAt)}`:'',result.error?'Napaka vira · shranjena napoved':''].filter(Boolean).join(' · ');
   } catch { if (version===thermalVersion) $('thermals').textContent='Napoved termike ni na voljo.'; }
 }
 
@@ -218,7 +239,16 @@ async function loadAviation() {
   const target=$('aviation-text');
   try {
     const result=await source<string>('aviation');
-    target.textContent=(result.error?'Napaka vira · shranjena napoved\n\n':'')+(result.data||'Ni podatkov.');target.classList.remove('text-zinc-500');
+    // Lines in capitals are ARSO's section headings ("VETER PRI TLEH"): bold, with space above. With a value
+    // after a colon ("IZDANO: 7.12.2026 ob 08:00") they are the bulletin's dates: small and grey.
+    const lines=(result.data||'Ni podatkov.').split('\n').map(line=>line.trim()).filter(Boolean);
+    target.innerHTML=(result.error?'<p class="text-amber-700">Napaka vira · shranjena napoved</p>':'')+lines.map(line=>{
+      const [heading,...value]=line.split(':');
+      if(heading!==heading.toUpperCase()||!/\p{Lu}/u.test(heading))return `<p class="text-zinc-700">${escape(line)}</p>`;
+      return value.length
+        ?`<p class="text-xs text-zinc-500">${escape(line)}</p>`
+        :`<p class="mt-3 text-xs font-semibold tracking-wide text-zinc-900 first:mt-0">${escape(line)}</p>`;
+    }).join('');target.classList.remove('text-zinc-500');
   } catch {target.textContent='Vir ni dosegljiv.';}
 }
 // Radar images are plain <img> tags in the page. Every 5 minutes they get a new ?t= stamp to fetch a fresh copy.

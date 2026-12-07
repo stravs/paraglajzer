@@ -17,7 +17,7 @@ npm run dev:fake -- --host   # made-up wind history for the map's time slider
 
 The map's time slider uses the last 3 h of readings, which the Worker records from each station listing (a cron checks the listings every 10 min). In dev the cron doesn't run, so `dev:fake` makes up a history from the current readings.
 
-Refresh the ARSO webcam list (`public/webcams.json`) with `node scripts/webcams.mjs`. Alpejadran links, coordinates and elevations are kept in `src/lib/alpejadran-cameras.ts`; no Alpejadran images are fetched or embedded.
+Refresh the ARSO webcam list (`public/webcams.json`) with `node scripts/webcams.mjs`. Alpejadran links, coordinates and elevations are kept in `src/lib/alpejadran-cameras.ts`; no Alpejadran camera images are fetched or embedded. Their logo (`src/assets/logos/alpejadran.png`, from alpejadran.si) links to their site under each camera's button.
 
 The logo is `src/components/Logo.astro`, the app icon `public/favicon.svg`. After changing the icon, remake the PNG icons and the link preview image (`public/og.png`) with `node scripts/icons.mjs`.
 
