@@ -369,7 +369,7 @@ test('Zemljevid: snow layer shows avalanche danger by region; a region or its ba
   const savinjske=page.getByRole('button',{name:'Nevarnost plazov: Savinjske Alpe in Koroška · 3 znatna'});
   await expect(savinjske).toBeVisible();
   await expect(page.getByRole('button',{name:/^Nevarnost plazov: Kamniške Alpe · 1 majhna/})).toBeVisible();
-  await expect(page.getByRole('button',{name:/^Nevarnost plazov: /})).toHaveCount(3); // unrated regions: no badge
+  await expect(page.getByRole('button',{name:/^Nevarnost plazov: /})).toHaveCount(4); // one badge per rated region
   await expect(page.locator('#avalanche-legend')).toBeVisible();
   await expect(page.locator('#list-items')).toContainText('Nevarnost plazov');
   await expect(page.locator('#list-items')).toContainText('Moker sneg nad 1800 m');
@@ -393,15 +393,13 @@ test('Zemljevid: snow layer shows avalanche danger by region; a region or its ba
   await page.mouse.click(box.x+box.width/2-30,box.y+box.height/2+15);
   await expect(panel.locator('#site-name')).toHaveText('Savinjske Alpe in Koroška');
   await page.locator('#site-close').click();
-  // A bordering region has no badge or list row; tapping it opens its panel, linked to its own service.
-  await expect(page.getByRole('button',{name:/^Nevarnost plazov: Kanin/})).toHaveCount(0);
-  await expect(page.locator('#list-items')).not.toContainText('Kanin');
-  // Reopen centred on Kanin (the Sneg layer is remembered), and tap the map's middle.
-  await page.evaluate(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.459,46.392],zoom:10})));
-  await page.reload();
-  await expect(page.getByRole('button',{name:/^Nevarnost plazov: Zahodne Julijske Alpe/})).toBeAttached({timeout:45000});
-  await page.waitForTimeout(1500); // the region fill is drawn once the map style is in
-  await page.mouse.click(640,400);
+  // Bordering regions also have a numbered badge and a list row linked to their own bulletin.
+  const kanin=page.getByRole('button',{name:'Nevarnost plazov: Kanin · 4 velika',exact:true});
+  await expect(kanin).toHaveText('4');
+  const kaninRow=page.locator('#list-items').getByRole('button',{name:/Kanin.*FVG · AINEVA.*4 · Velika/});
+  await expect(kaninRow).toBeVisible();
+  await expect(page.locator('#list-items')).not.toContainText('Vzhodna Koralpa'); // provider down
+  await kaninRow.click();
   await expect(panel.locator('#site-name')).toHaveText('Kanin');
   await expect(panel.locator('#site-meta')).toContainText('FVG · AINEVA');
   await expect(panel.locator('#site-card')).toContainText('4 · Velika');

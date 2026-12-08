@@ -329,13 +329,10 @@ async function snowItems() {
   });
 }
 // ---- Avalanche danger (ARSO and the bordering services) ----
-// On the Sneg layer with the snow stations: each region coloured by its danger level (the highest, when it
-// differs by height or time of day; grey once its bulletin has expired), under the map's labels. Slovenian
-// regions also get a badge with the level at their middle and a list row; the neighbouring services' regions on the
-// Slovenian border (Karavanke, Koralpe, Julian Alps and prealps in Friuli) only the colour. Tapping any
-// rated region, or a badge, opens its panel (avalanche.ts). Unrated regions get only a faint outline. Each
-// service is a source of its own, so one that is down leaves the others. Outlines: public/avalanche-regions.json
-// (scripts/avalanche-regions.mjs).
+// On the Sneg layer, every rated region gets a fill, a numbered badge and a list row, including across the
+// border. The number is the highest level when it varies by height or time; expired bulletins are grey.
+// A region without a rating is not shown. Each service is a source of its own, so one that is down leaves
+// the others. Outlines: public/avalanche-regions.json (scripts/avalanche-regions.mjs).
 type Ring=[number,number][];
 interface RegionFeature {type:'Feature';properties:{id:string;name:string;provider:AvalancheProvider};geometry:{type:'MultiPolygon';coordinates:Ring[][]}}
 // The badge spot: the centroid of the region's largest ring ([lat, lon]).
@@ -348,8 +345,8 @@ function regionMiddle(geometry:RegionFeature['geometry']):[number,number] {
   }
   return best;
 }
-// Per rated region: its bulletin and how to open its panel (at a map point, for regions without a badge).
-const avalancheRegions=new Map<string,{item?:Item;open:(at:LngLatLike)=>void}>();
+// Clicks on a region's fill open the same panel as its badge.
+const avalancheRegions=new Map<string,Marker>();
 async function loadAvalanche():Promise<Item[]> {
   const providers=Object.entries(avalancheProviders) as [AvalancheProvider,typeof avalancheProviders[AvalancheProvider]][];
   const [regions,...results]=await Promise.all([
@@ -369,27 +366,23 @@ async function loadAvalanche():Promise<Item[]> {
     const meta=`<a href="${url}" target="_blank" rel="noopener noreferrer" class="underline">${escape(issuer)}</a> · plazovi · ${isStale?'<span class="text-amber-700">zastarelo</span>':`velja do ${escape(date(bulletin.validUntil))}`}`;
     const show=(marker:Marker)=>openCard(marker,name,meta,avalancheCard(bulletin,english),provider==='SI'?'arso':null);
     const label=`Nevarnost plazov: ${name} · ${level} ${dangerNames[level].toLowerCase()}`;
-    if(provider!=='SI'){
-      // No badge: a marker that never goes on the map, at the tapped point, carries the panel.
-      avalancheRegions.set(id,{open:at=>show(overlayMarker([0,0],'',levelBadge(level,isStale),label,show).setLngLat(at))});
-      continue;
-    }
     const marker=overlayMarker(regionMiddle(geometry),'grid place-items-center rounded-md p-0.5',levelBadge(level,isStale),label,show);
-    const item={marker,row:{group:'Nevarnost plazov',title:name,sub:problemsLine(bulletin.problems)||'Brez posebnih problemov',fade:isStale,
-      icon:levelBadge(level,isStale),value:`${level}<span class="font-normal text-zinc-500"> · ${dangerNames[level]}</span>`}};
-    avalancheRegions.set(id,{item,open:()=>markerButton(marker).click()});
-    items.push(item);
+    marker.getElement().style.zIndex='8'; // Keep the number visible above snow station pills.
+    const problems=problemsLine(bulletin.problems)||'Brez posebnih problemov';
+    items.push({marker,row:{group:'Nevarnost plazov',title:name,sub:provider==='SI'?problems:`${issuer} · ${problems}`,fade:isStale,
+      icon:levelBadge(level,isStale),value:`${level}<span class="font-normal text-zinc-500"> · ${dangerNames[level]}</span>`}});
+    avalancheRegions.set(id,marker);
   }
   // The coloured regions, once the map style is in; drawn under the first label layer.
   await mapLoaded;
-  const features=regions.features.map(feature=>{
+  const features=regions.features.flatMap(feature=>{
     const bulletin=byRegion.get(feature.properties.id);
-    return {...feature,properties:{...feature.properties,color:!bulletin?'':stale(bulletin)?staleColor:dangerColors[bulletin.level]}};
+    return bulletin?[{...feature,properties:{...feature.properties,color:stale(bulletin)?staleColor:dangerColors[bulletin.level]}}]:[];
   });
   const below=map.getStyle().layers.find(layer=>layer.type==='symbol')?.id;
   const visibility=layer==='snow'?'visible':'none';
   if(!map.getSource('avalanche'))map.addSource('avalanche',{type:'geojson',data:{type:'FeatureCollection',features} as GeoJSONSourceSpecification['data']});
-  map.addLayer({id:'avalanche-fill',type:'fill',source:'avalanche',filter:['!=',['get','color'],''],layout:{visibility},paint:{'fill-color':['get','color'],'fill-opacity':0.35}},below);
+  map.addLayer({id:'avalanche-fill',type:'fill',source:'avalanche',layout:{visibility},paint:{'fill-color':['get','color'],'fill-opacity':0.35}},below);
   map.addLayer({id:'avalanche-line',type:'line',source:'avalanche',layout:{visibility},paint:{'line-color':'#3f3f46','line-opacity':0.45,'line-width':1}},below);
   return items;
 }
@@ -665,7 +658,7 @@ $('site-close').addEventListener('click',event=>closePanel(event.detail===0));
 map.on('click',event=>{
   if((event.originalEvent.target as Element).closest('.maplibregl-marker'))return;
   const region=avalancheAt(event.point);
-  if(region)region.open(event.lngLat);else closePanel();
+  if(region)markerButton(region).click();else closePanel();
 });
 addEventListener('keydown',event=>{if(event.key==='Escape')closePanel(true);});
 // Reading under the pointer: the sample whose x position on the graph is nearest.
