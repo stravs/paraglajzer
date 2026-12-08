@@ -307,15 +307,15 @@ test('Zemljevid: the camera layer reaches the Alpejadran camera in Croatia',asyn
   await expect(page.getByRole('link',{name:'Poglej spletno kamero',exact:true})).toHaveAttribute('href',
     'https://alpejadran.si/cam/Sveti-Gaudent-na-Osor%C5%A1%C4%8Dici-274-m');
 });
-test('Zemljevid: snow layer shows ARSO stations with snow as pills (depth, new snow), without rain; a tap opens its readings',async({page})=>{
+test('Zemljevid: snow layer shows ARSO stations with snow as pills (depth, new snow); a tap opens its readings',async({page})=>{
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   // Fixed readings: live ones are often all 0.
   const at='2026-11-06T06:00:00.000Z',now=Date.now();
   const data=[
-    {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at},rain:{value:8,hours:24,at}},
-    {name:'Ljubljana',location:[46.0658,14.5172],depth:{value:0,at},newSnow:{value:0,hours:12,at},rain:{value:0,hours:12,at}},
-    {name:'Vogel',location:[46.2639,13.8456],depth:null,newSnow:null,rain:{value:3,hours:12,at}},
+    {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at}},
+    {name:'Ljubljana',location:[46.0658,14.5172],depth:{value:0,at},newSnow:{value:0,hours:12,at}},
+    {name:'Vogel',location:[46.2639,13.8456],depth:null,newSnow:null},
   ];
   await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
   await page.goto(base);
@@ -327,7 +327,7 @@ test('Zemljevid: snow layer shows ARSO stations with snow as pills (depth, new s
   await expect(kredarica).toBeVisible();
   await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeHidden();
   await expect(kredarica).toHaveText('120 cm+15'); // depth, and new snow in blue
-  await expect(page.getByRole('button',{name:/^Vogel · /})).toHaveCount(0); // rain only
+  await expect(page.getByRole('button',{name:/^Vogel · /})).toHaveCount(0); // no readings
   await expect(page.getByRole('button',{name:/^Ljubljana · /})).toHaveCount(0);
   // A tap opens both readings with their times in the panel.
   await kredarica.dispatchEvent('click');
@@ -335,6 +335,7 @@ test('Zemljevid: snow layer shows ARSO stations with snow as pills (depth, new s
   await expect(panel.locator('#site-name')).toHaveText('Kredarica');
   await expect(panel.locator('#site-card tr')).toHaveCount(2);
   await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
+  await expect(panel.locator('#site-meta').getByRole('link',{name:'ARSO',exact:true})).toHaveAttribute('href','https://vreme.arso.gov.si/sneg/tabela');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await page.getByRole('button',{name:'Veter',exact:true}).click();

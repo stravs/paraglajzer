@@ -212,9 +212,6 @@ export function parseArsoHistory(xml: string): WindSample[] {
   }
   return chronological(samples);
 }
-// ARSO "Padavine in višina snežne odeje": the 20 manned stations' rain, new snow and snow depth, one table per
-// observation time, newest first. Snow is mostly measured only at 07:00, so each value comes from the newest
-// table that has it, with its own time. Positions are from ARSO's station XML (observation_si_latest.xml).
 export interface WebcamFrame { url:string; at:string; }
 // Match each latest-image URL to its newest dated frame, keeping image and capture time together.
 export function parseWebcams(body:string):Record<string,WebcamFrame> {
@@ -231,40 +228,33 @@ export function parseWebcams(body:string):Record<string,WebcamFrame> {
   if(!Object.keys(frames).length)throw new Error('Webcam frames missing');
   return frames;
 }
-export const snowUrl = `${ARSO}/uploads/probase/www/observ/surface/text/sl/observation_si-snow_latest.html`;
-export const snowStations: Record<string, [number, number]> = {
-  'Bilje pri Novi Gorici': [45.8958, 13.6289], 'Celje': [46.2447, 15.2525], 'Črnomelj': [45.5603, 15.1508],
-  'Katarina nad Ljubljano': [46.0933, 14.3756], 'Kočevje': [45.6453, 14.8542], 'Kredarica': [46.3794, 13.8539],
-  'Letališče Cerklje ob Krki': [45.8936, 15.525], 'Letališče Edvarda Rusjana Maribor': [46.48, 15.6869],
-  'Letališče Jožeta Pučnika Ljubljana': [46.2178, 14.4775], 'Letališče Lesce': [46.37, 14.18], 'Letališče Portorož': [45.4756, 13.6206],
-  'Lisca': [46.0681, 15.2897], 'Ljubljana': [46.0658, 14.5172], 'Murska Sobota': [46.6525, 16.1961], 'Novo mesto': [45.8019, 15.1822],
-  'Postojna': [45.7664, 14.1975], 'Rateče': [46.4975, 13.7175], 'Slovenj Gradec': [46.49, 15.1161], 'Vogel': [46.2639, 13.8456], 'Vojsko': [46.0253, 13.9078],
-};
-// value in mm (rain) or cm (snow); hours: the period it covers (new snow and rain only); at: observation time.
+// GeoJSON used by ARSO's snow table. The table shows the first observation in each station's timeline.
+export const snowUrl = 'https://vreme.arso.gov.si/api/1.0/snow_geojson/';
+// Value in cm; hours: the period it covers (new snow only); at: observation time.
 export interface Reading { value: number; hours?: number; at: string; }
-export interface SnowStation { name: string; location: [number, number]; rain: Reading | null; newSnow: Reading | null; depth: Reading | null; }
-export function parseSnow(html: string): SnowStation[] {
-  const byName = new Map<string, SnowStation>();
-  // Each table sits in a <div class="2026-11-06 18:00:00.0"> (UTC); newest first.
-  const tables = [...html.matchAll(/<div class="(\d{4}-\d\d-\d\d \d\d:\d\d):[\d.]+">([\s\S]*?)<\/table>/g)].sort((a, b) => b[1].localeCompare(a[1]));
-  for (const [, time, table] of tables) {
-    const at = new Date(`${time.replace(' ', 'T')}:00Z`).toISOString();
-    for (const [, row] of table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
-      const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(m => plain(m[1]));
-      const location = snowStations[cells[0]];
-      if (cells.length !== 4 || !location) continue;
-      // "0.4 mm /12 h", "0 cm /12 h", "20 cm"; empty cells are "&nbsp;".
-      const reading = (cell: string): Reading | null => {
-        const m = cell.match(/^(\d+(?:[.,]\d+)?) (?:mm|cm)(?: \/(\d+) h)?$/);
-        return m ? { value: +m[1].replace(',', '.'), ...m[2] ? { hours: +m[2] } : {}, at } : null;
-      };
-      const station = byName.get(cells[0]) ?? { name: cells[0], location, rain: null, newSnow: null, depth: null };
-      station.rain ??= reading(cells[1]); station.newSnow ??= reading(cells[2]); station.depth ??= reading(cells[3]);
-      byName.set(cells[0], station);
-    }
+export interface SnowStation { name: string; location: [number, number]; newSnow: Reading | null; depth: Reading | null; }
+export function parseSnow(body: string): SnowStation[] {
+  const data = JSON.parse(body);
+  if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('Snow table missing');
+  const stations: SnowStation[] = [];
+  for (const feature of data.features) {
+    const geometry = feature?.geometry;
+    if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates)) continue;
+    const [lon, lat] = geometry.coordinates;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) continue;
+    const name = feature.properties?.title;
+    const observation = feature.properties?.days?.[0]?.timeline?.[0];
+    const time = typeof observation?.valid === 'string' ? Date.parse(observation.valid) : NaN;
+    if (typeof name !== 'string' || !name.trim() || !Number.isFinite(time)) continue;
+    const at = new Date(time).toISOString();
+    const depth = number(observation.snow), fresh = number(observation.snowNew_val), minutes = number(observation.interval);
+    stations.push({ name, location: [lat, lon],
+      depth: depth !== null && depth >= 0 ? { value: depth, at } : null,
+      newSnow: fresh !== null && fresh >= 0 ? { value: fresh, at, ...(minutes !== null && minutes > 0 ? { hours: minutes / 60 } : {}) } : null,
+    });
   }
-  if (!byName.size) throw new Error('Snow table missing');
-  return [...byName.values()];
+  if (!stations.length) throw new Error('Snow table missing');
+  return stations;
 }
 // Avalanche bulletins as CAAMLv6 JSON, from the EAWS platforms: ARSO (in Slovenian) and the services of the
 // bordering regions, Carinthia, Styria and Friuli Venezia Giulia (in English; none offers Slovenian). Each is

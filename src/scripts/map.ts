@@ -206,7 +206,7 @@ for(const [button,change] of [[later,step],[earlier,-step]] as const)button.addE
 // Webcam and snow markers are buttons like the station labels; tapping one opens it in the panel (see "Panel").
 // Their data loads when the layer is first shown.
 // - Webcams: ARSO images (public/webcams.json) load only when their card opens. Alpejadran cameras link out.
-// - Snow: ARSO's 20 manned stations (Worker source 'snow'): snow depth and new snow as small bar charts.
+// - Snow: ARSO's snow table (Worker source 'snow'): snow depth and new snow.
 // - Rivers: ARSO's gauges that measure flow (Worker source 'rivers'): the flow, with a dot for ARSO's rating.
 type Layer='wind'|'cameras'|'snow'|'rivers';
 interface Webcam {name:string;region:string;location:[number,number];page:string;images:{title:string;url:string;source:string}[]}
@@ -323,7 +323,7 @@ async function snowItems() {
         return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
           <td class="py-1 font-semibold tabular-nums">${amount(reading,bar.unit)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${reading?date(reading.at):''}</td></tr>`;
       }).join('');
-      openCard(marker,station.name,`${arsoLink('https://meteo.arso.gov.si/met/sl/weather/observ/surface/snow/')} · sneg`,
+      openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg`,
         `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>`);
     })};
   });

@@ -158,17 +158,26 @@ test('vetr raw readings: 10 min before the last one, gust is the top reading, di
   assert.ok(raw.direction!>20&&raw.direction!<30,String(raw.direction));
   assert.throws(()=>parseVetrRaw('{}'));
 });
-test('ARSO snow table: each value from the newest observation that has it',()=>{
-  const row=(name:string,rain:string,snow:string,depth:string)=>`<tr><td class="meteoSI-th">${name}</td><td>${rain}</td><td>${snow}</td><td>${depth}</td></tr>`;
-  const table=(time:string,rows:string)=>`<div class="${time}:00.0"><table class="meteoSI-table"><thead><tr><th>Petek</th><th>Padavine</th><th>Sneg</th><th>Odeja</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  const html=table('2026-11-06 06:00',row('Kredarica','1,5 mm /24 h','4 cm /24 h','23 cm')+row('Rateče','0 mm /24 h','0 cm /24 h','0 cm'))
-    +table('2026-11-06 18:00',row('Kredarica','0.4 mm /12 h','&nbsp;','20 cm')+row('Nowhere','1 mm /12 h','&nbsp;','&nbsp;'));
-  const [kredarica,ratece]=parseSnow(html);
-  assert.deepEqual(kredarica,{name:'Kredarica',location:[46.3794,13.8539],rain:{value:0.4,hours:12,at:'2026-11-06T18:00:00.000Z'},
-    newSnow:{value:4,hours:24,at:'2026-11-06T06:00:00.000Z'},depth:{value:20,at:'2026-11-06T18:00:00.000Z'}});
-  assert.equal(ratece.depth?.value,0);
-  assert.equal(parseSnow(html).length,2);
-  assert.throws(()=>parseSnow('<html>changed</html>'));
+test('ARSO snow table: GeoJSON supplies station positions and latest snow readings',()=>{
+  const point=(title:string,coordinates:number[],snow:string|null,snowNew_val:string,interval:string,valid='2026-12-08T06:00:00+00:00')=>({
+    type:'Feature',geometry:{type:'Point',coordinates},
+    properties:{title,days:[{timeline:[{snow,snowNew_val,interval,valid},{snow:'99',snowNew_val:'99'}]}]},
+  });
+  const body=JSON.stringify({type:'FeatureCollection',features:[
+    point('Bohinjska Češnjica',[13.9422,46.2942],'7','3','720'),
+    point('Rateče',[13.7175,46.4975],'0','0','1440'),
+    point('Vogel',[13.8456,46.2639],null,'-1',''),
+    point('Broken',[],'1','1','720'),
+    point('Bad time',[14,46],'1','1','720','unknown'),
+  ]});
+  const at='2026-12-08T06:00:00.000Z';
+  assert.deepEqual(parseSnow(body),[
+    {name:'Bohinjska Češnjica',location:[46.2942,13.9422],depth:{value:7,at},newSnow:{value:3,hours:12,at}},
+    {name:'Rateče',location:[46.4975,13.7175],depth:{value:0,at},newSnow:{value:0,hours:24,at}},
+    {name:'Vogel',location:[46.2639,13.8456],depth:null,newSnow:null},
+  ]);
+  assert.equal(sourceFor('snow')?.url,'https://vreme.arso.gov.si/api/1.0/snow_geojson/');
+  assert.throws(()=>parseSnow('{}'),/Snow table missing/);
 });
 test('ARSO river gauges: only those with a flow, with its rating and flood levels',()=>{
   const station=(id:string,flow:string)=>`<postaja  sifra="${id}"  wgs84_dolzina="14.5"  wgs84_sirina="46.1"  kota_0="200" ><reka>Ku&#x010D;nica</reka><merilno_mesto>Cankova</merilno_mesto><datum>2026-07-06 22:00</datum><datum_cet>2026-07-06 21:00</datum_cet><vodostaj>54</vodostaj>${flow}<prvi_vv_pretok>600.0</prvi_vv_pretok><drugi_vv_pretok>905.0</drugi_vv_pretok><tretji_vv_pretok>1180.0</tretji_vv_pretok><pretok_znacilni>mali pretok</pretok_znacilni><temp_vode>9.7</temp_vode></postaja>`;
