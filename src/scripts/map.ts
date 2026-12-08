@@ -367,7 +367,6 @@ async function loadAvalanche():Promise<Item[]> {
     const show=(marker:Marker)=>openCard(marker,name,meta,avalancheCard(bulletin,english),provider==='SI'?'arso':null);
     const label=`Nevarnost plazov: ${name} · ${level} ${dangerNames[level].toLowerCase()}`;
     const marker=overlayMarker(regionMiddle(geometry),'grid place-items-center rounded-md p-0.5',levelBadge(level,isStale),label,show);
-    marker.getElement().style.zIndex='8'; // Keep the number visible above snow station pills.
     const problems=problemsLine(bulletin.problems)||'Brez posebnih problemov';
     items.push({marker,row:{group:'Nevarnost plazov',title:name,sub:provider==='SI'?problems:`${issuer} · ${problems}`,fade:isStale,
       icon:levelBadge(level,isStale),value:`${level}<span class="font-normal text-zinc-500"> · ${dangerNames[level]}</span>`}});
@@ -402,6 +401,7 @@ $('avalanche-legend').insertAdjacentHTML('beforeend',legendRows());
 async function loadSnow():Promise<Item[]> {
   const [snow,avalanche]=await Promise.allSettled([snowItems(),loadAvalanche()]);
   if(snow.status==='rejected'&&avalanche.status==='rejected')throw snow.reason;
+  // Add snow pills last so they sit above avalanche badges when they overlap.
   return [...avalanche.status==='fulfilled'?avalanche.value:[],...snow.status==='fulfilled'?snow.value:[]];
 }
 // River flow in m³/s: small flows with more decimals. The dot: amber low, blue normal, dark blue high, red at or

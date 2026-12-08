@@ -355,6 +355,8 @@ test('Zemljevid: snow layer shows avalanche danger by region; a region or its ba
     {regions:['SI-3','SI-6'],validUntil:until,level:1,ratings:[{level:1,elevation:null,period:'all_day'}],problems:[],highlights:'',activity:'',snowpack:'',weather:'',tendency:'',photos:[]},
   ]};
   await page.route('**/api/source?key=avalanche',route=>route.fulfill({json:{data,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
+  // Keep the badge and adjacent fill target clear of live snow station pills.
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data:[],fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
   // Bordering services: Friuli has Kanin at 4 (in English); Carinthia and Styria are down, the rest still shows.
   const friuli={publishedAt:data.publishedAt,bulletins:[{regions:['IT-36-UD-04'],validUntil:until,level:4,ratings:[{level:4,elevation:null,period:'all_day'}],
     problems:[{type:'new_snow',elevation:{above:'1500'},aspects:[],period:'all_day'}],highlights:'Heavy snowfall.',activity:'Line one.\nLine two.',snowpack:'',weather:'',tendency:'',photos:[]}]};

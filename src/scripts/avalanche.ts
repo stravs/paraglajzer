@@ -42,16 +42,17 @@ function aspectRose(aspects:string[]) {
     return `M24,30 L${(24+r*Math.cos(a)).toFixed(1)},${(30+r*Math.sin(a)).toFixed(1)} A${r},${r} 0 0 1 ${(24+r*Math.cos(b)).toFixed(1)},${(30+r*Math.sin(b)).toFixed(1)} Z`;
   };
   const named=aspects.map(a=>a.toUpperCase());
-  return `<svg viewBox="0 0 48 50" width="52" height="54" class="shrink-0" role="img" aria-label="Pobočja: ${escape(named.join(', ')||'vsa')}">
-    ${aspectOrder.map((a,i)=>`<path d="${wedge(i)}" fill="${named.length===0||named.includes(a)?'#27272a':'#f4f4f5'}" stroke="#fff" stroke-width="1"/>`).join('')}
-    <text x="24" y="8" text-anchor="middle" font-size="8" font-weight="700" fill="#52525b">S</text></svg>`;
+  return `<svg viewBox="0 -4 48 54" width="54" height="61" class="shrink-0" role="img" aria-label="Pobočja: ${escape(named.join(', ')||'vsa')}">
+    ${aspectOrder.map((a,i)=>`<path d="${wedge(i)}" fill="${named.length===0||named.includes(a)?'#27272a':'#e4e4e7'}" stroke="#fff" stroke-width="1"/>`).join('')}
+    <text x="24" y="8" text-anchor="middle" font-size="12" font-weight="700" fill="#18181b">S</text></svg>`;
 }
 // The region panel: level, any height or time split, the problems with their slopes, then ARSO's texts.
 export function avalancheCard(bulletin:AvalancheBulletin,english:boolean) {
   const isStale=stale(bulletin);
   const split=bulletin.ratings.length>1?`<ul class="mt-2 space-y-1 text-sm">${bulletin.ratings.map(r=>`<li class="flex items-center gap-2">${levelBadge(r.level,isStale,'size-5 text-[11px]')}<span>${dangerNames[r.level]}${[heights(r.elevation),periods[r.period]].filter(Boolean).map(t=>` · ${escape(t)}`).join('')}</span></li>`).join('')}</ul>`:'';
-  const problems=bulletin.problems.map(p=>`<li class="flex items-center gap-3 py-2">${aspectRose(p.aspects)}<div><p class="font-semibold">${escape(problemName(p.type))}</p>
-    <p class="text-xs text-zinc-500">${escape([heights(p.elevation)||'vse višine',periods[p.period]].filter(Boolean).join(' · '))}</p></div></li>`).join('');
+  const problems=bulletin.problems.map(p=>`<li class="flex items-center gap-4 rounded-lg border border-zinc-200 px-3 py-2">${aspectRose(p.aspects)}<div>
+    <p class="text-base leading-snug font-semibold text-zinc-950">${escape(problemName(p.type))}</p>
+    <p class="mt-1 text-sm leading-snug text-zinc-700">${escape([heights(p.elevation)||'vse višine',periods[p.period]].filter(Boolean).join(' · '))}</p></div></li>`).join('');
   const texts=([['Plazovi',bulletin.activity],['Snežna odeja',bulletin.snowpack],['Vreme',bulletin.weather],['Razvoj',bulletin.tendency]] as const)
     .filter(([,text])=>text).map(([title,text],i)=>`<details class="border-t border-zinc-100 py-2"${i===0?' open':''}><summary class="cursor-pointer text-sm font-semibold">${title}</summary><p class="mt-1 text-sm leading-6 whitespace-pre-line text-zinc-700"${english?' lang="en"':''}>${escape(text)}</p></details>`);
   // Observers' photos, after the avalanche text as on the bulletin page: a row swiped sideways, loaded lazily (only
@@ -68,7 +69,7 @@ export function avalancheCard(bulletin:AvalancheBulletin,english:boolean) {
     ${split}
     ${isStale?'<p class="mt-2 text-sm text-amber-700">Zastarelo: napoved je veljala do '+escape(date(bulletin.validUntil))+'</p>':''}
     ${bulletin.highlights?`<p class="mt-3 font-medium"${english?' lang="en"':''}>${escape(bulletin.highlights)}</p>`:''}
-    ${problems?`<ul class="mt-2 divide-y divide-zinc-100">${problems}</ul>`:''}
+    ${problems?`<ul class="mt-3 space-y-2">${problems}</ul>`:''}
     ${texts.length&&english?'<p class="mt-3 text-xs text-zinc-500">Besedilo je v angleščini, kot ga objavlja služba.</p>':''}
     <div class="mt-2">${texts.slice(0,1).join('')}${photos}${texts.slice(1).join('')}</div>
   </div>`;
