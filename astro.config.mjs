@@ -24,11 +24,12 @@ const preloadScriptImports = {
         const html = await readFile(`${root}/${page}`, 'utf8');
         const links = new Set();
         for (const [, src] of html.matchAll(/<script type="module" src="(\/_astro\/[^"]+\.js)"[^>]*>/g)) {
+          if (page==='index.html') links.add(`<link rel="modulepreload" href="${src}" fetchpriority="high">`);
           const code = await readFile(`${root}${src}`, 'utf8');
           for (const [, chunk] of code.matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g))
             links.add(`<link rel="modulepreload" href="/_astro/${chunk}">`);
         }
-        if (links.size) await writeFile(`${root}/${page}`, html.replace('</head>', `${[...links].join('')}</head>`));
+        if (links.size) await writeFile(`${root}/${page}`, html.replace('<style>', `${[...links].join('')}<style>`));
       }
       // Pin the HTML and its fingerprinted scripts together across deployments.
       const home = await readFile(root + '/index.html', 'utf8');
