@@ -125,6 +125,9 @@ test('Zemljevid: search opens combined ARSO observations',async({page})=>{
 });
 test('Zemljevid: phone list follows viewport and opens a location on the map',async({page})=>{
   await page.setViewportSize({width:390,height:844});
+  const now=Date.now();
+  const snow={name:'Zimska postaja',location:[46.39,14.25],depth:{value:12,at:new Date(now).toISOString()},newSnow:null};
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data:[snow],checkedAt:now,nextCheck:now+1800000,error:null}}));
   await page.goto(base);
   await expect(page.locator('.maplibregl-marker[title^="Sv. Peter"]')).toBeAttached({timeout:45000});
   await expect(page.locator('#list')).toBeHidden();
@@ -132,6 +135,12 @@ test('Zemljevid: phone list follows viewport and opens a location on the map',as
   await expect(page.locator('#list')).toBeVisible();
   await expect(page.locator('#mode-toggle')).toHaveAccessibleName('Zemljevid');
   await expect(page.locator('#list-items')).not.toContainText('Osorščici');
+  await expect(page.locator('#sort')).toHaveValue('type');
+  const rows=page.locator('#list-items button');
+  await expect(rows.first()).toContainText('Zimska postaja');
+  await expect(rows.nth(1)).toContainText('m/s');
+  await page.locator('#sort').selectOption('name');
+  await expect(rows.first()).not.toContainText('Zimska postaja');
   await page.locator('#sort').selectOption('wind');
   await page.locator('#list-items [data-id="vetr-peter"]').click();
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter');

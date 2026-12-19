@@ -758,10 +758,19 @@ function inView(at:LngLatLike) {
   const {x,y}=map.project(at),left=0,right=map.getContainer().clientWidth,top=header.offsetHeight,bottom=map.getContainer().clientHeight;
   return x>=left&&x<=right&&y>=top&&y<=bottom;
 }
+function listTypeOrder(row:ListRow){
+  if(row.group==='Snežna odeja'||row.extras.some(item=>item.row.group==='Snežna odeja'))return 0;
+  if(row.windLine)return 1;
+  return row.group==='Nevarnost plazov'?3:2;
+}
 function renderList() {
   const key=sort.value;
-  const all=locations.filter(row=>inView(row.at)).sort((a,b)=>
-    (key==='wind'||key==='snow'?(b[key]??-1)-(a[key]??-1):0)||a.title.localeCompare(b.title,'sl'));
+  const all=locations.filter(row=>inView(row.at)).sort((a,b)=>{
+    let order=0;
+    if(key==='type')order=listTypeOrder(a)-listTypeOrder(b);
+    if(key==='wind'||key==='snow')order=(b[key]??-1)-(a[key]??-1);
+    return order||a.title.localeCompare(b.title,'sl');
+  });
   $('count').textContent='Na karti · '+all.length;
   const content=all.map(row=>{row.current=row.id===selected?.id||row.marker===openMarker;return `<li><button type="button" data-id="${escape(row.id)}" aria-current="${row.current}" class="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 aria-[current=true]:bg-brand/10">
       <span class="flex shrink-0 items-center ${row.fade?'opacity-50':''}">${row.icon}</span>
