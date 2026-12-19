@@ -401,6 +401,7 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   const box=(await badge.boundingBox())!;
   await expect(async()=>{
     await page.mouse.click(box.x-12,box.y+box.height/2);
+    await expect(page.locator("#map-page")).toHaveAttribute("data-drawer","card",{timeout:500});
     await expect(page.locator('#site-name')).toHaveText('Savinjske Alpe in Koroška',{timeout:500});
   }).toPass({timeout:10000});
   const panel=page.locator('#site');

@@ -7,6 +7,7 @@ import cloudflare from '@astrojs/cloudflare';
 
 import sitemap from '@astrojs/sitemap';
 
+import { createHash } from 'node:crypto';
 import { glob, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +30,21 @@ const preloadScriptImports = {
         }
         if (links.size) await writeFile(`${root}/${page}`, html.replace('</head>', `${[...links].join('')}</head>`));
       }
+      // Pin the HTML and its fingerprinted scripts together across deployments.
+      const home = await readFile(root + '/index.html', 'utf8');
+      const core = ['/', '/relief.webp', '/relief.txt', ...new Set(
+        Array.from(home.matchAll(/(?:src|href)="(\/_astro\/[^"]+\.js)"/g), match => match[1]))];
+      const extra = ['/webcams.json', '/relief-detail.webp', '/avalanche-regions.json'];
+      for await (const file of glob('_astro/*.{js,mjs}', {cwd:root})) {
+        if (!core.includes('/'+file) && !/^_astro\/(napoved|vetr)\./.test(file)) extra.push('/'+file);
+      }
+      const hash = createHash('sha256').update(home).update(extra.join(','));
+      for (const file of [...core,...extra]) {
+        if (file!=='/' && !file.startsWith('/_astro/')) hash.update(await readFile(root+file));
+      }
+      const worker = await readFile(new URL('./scripts/map-worker.js',import.meta.url),'utf8');
+      const config = `const VERSION='${hash.digest('hex').slice(0,16)}',CORE=${JSON.stringify(core)},EXTRA=${JSON.stringify(extra)};\n`;
+      await writeFile(root+'/sw.js',config+worker);
     },
   },
 };

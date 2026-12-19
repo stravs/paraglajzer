@@ -15,13 +15,10 @@ const description='Zemljevid vetra v živo s postaj vetr.si, Skytech, ARSO in Lu
 const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator',url:Astro.site?.href,inLanguage:'sl',description};
 ---
 <Layout page="Zemljevid" full title="Agregator · veter v živo, kamere in sneg" description={description}>
-  <!-- Start the basemap downloads while the page script still loads: fetch the style now and open the
-       connections to the tile, font and icon servers (crossorigin, as MapLibre fetches them with CORS).
-       Preloading more (station listings, map worker, tile indexes, label fonts) was measured on a throttled
-       phone: no faster, as running the page script is the bottleneck, and the worker was fetched twice. -->
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(website)} />
-    <link rel="preload" href="https://styles.maptoolkit.org/hiking.json" as="fetch" crossorigin />
+    <link rel="preload" href="/api/source?key=stations" as="fetch" crossorigin fetchpriority="high" />
+    <link rel="preload" href="/relief.webp" as="image" />
     <link rel="preconnect" href="https://tiles.maptoolkit.org" crossorigin />
     <link rel="preconnect" href="https://fonts.maptoolkit.org" crossorigin />
     <link rel="preconnect" href="https://icons.maptoolkit.org" crossorigin />
@@ -35,7 +32,13 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
   <Header page="Zemljevid" class="absolute inset-x-0 top-0 z-[700] shadow-md">
     <button id="search-toggle" type="button" aria-expanded="false" aria-controls="search-box" class="grid size-10 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15" aria-label="Išči" title="Išči"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </Header>
-  <div class="absolute inset-0 z-0"><div id="map" class="h-full w-full [&_.maplibregl-canvas-container]:isolate [&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! md:[&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:right-[var(--drawer,0px)]! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:transition-[right] [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:duration-300 [&_.maplibregl-ctrl-top-left]:left-[var(--list,0px)]! max-md:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]! [&_.maplibregl-ctrl-group_button]:size-11! [&_.maplibregl-ctrl-group]:rounded-xl! [&_.maplibregl-ctrl-zoom-in_.maplibregl-ctrl-icon]:bg-[length:36px]! [&_.maplibregl-ctrl-zoom-out_.maplibregl-ctrl-icon]:bg-[length:36px]!" role="application" aria-label="Zemljevid postaj"></div></div>
+  <div id="overview" class="absolute inset-0 overflow-hidden bg-[#eff1e3]">
+    <img id="terrain" src="/relief.webp" alt="" hidden />
+    <canvas id="relief" class="h-full w-full"></canvas>
+    <div id="early-wind" class="absolute inset-0"></div>
+  </div>
+  <a id="relief-credit" href="/relief.txt" target="_blank" rel="noopener" class="absolute bottom-1 left-1 z-10 rounded bg-white/80 px-1 text-[10px] text-zinc-600">Relief · Mapzen</a>
+  <div class="pointer-events-none absolute inset-0 z-0"><div id="map" class="pointer-events-auto empty:pointer-events-none h-full w-full [&_.maplibregl-canvas-container]:isolate [&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! md:[&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:right-[var(--drawer,0px)]! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:transition-[right] [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:duration-300 [&_.maplibregl-ctrl-top-left]:left-[var(--list,0px)]! max-md:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]! [&_.maplibregl-ctrl-group_button]:size-11! [&_.maplibregl-ctrl-group]:rounded-xl! [&_.maplibregl-ctrl-zoom-in_.maplibregl-ctrl-icon]:bg-[length:36px]! [&_.maplibregl-ctrl-zoom-out_.maplibregl-ctrl-icon]:bg-[length:36px]!" role="application" aria-label="Zemljevid postaj"></div></div>
   <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
     <div class="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-3 text-sm"><strong id="count"></strong><select id="sort" aria-label="Razvrsti" class="min-h-11 text-brand"><option value="type">Po vrsti</option><option value="name">Po imenu</option><option value="wind">Najmočnejši veter</option><option value="snow">Največ snega</option></select></div>
     <ul id="list-items"></ul>
@@ -50,6 +53,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
   </div>
   <div class="absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
     <p id="avalanche-status" role="status" class="mx-auto w-fit rounded bg-white/95 px-2 py-1 text-xs text-zinc-800 empty:hidden"></p>
+    <p id="saved-status" role="status" class="mx-auto w-fit rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950 empty:hidden"></p>
     <p id="map-status" role="status" class="mx-auto w-fit rounded bg-white/90 px-2 py-1 text-xs text-zinc-600 empty:hidden">Nalaganje…</p>
     <button id="mode-toggle" type="button" class="mx-auto flex min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark">
       <span class="contents group-data-[mode=list]:hidden"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Seznam</span>
@@ -100,15 +104,15 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
         <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
         <div class="grid grid-cols-2 gap-2">
           <!-- skytech.si header: white wordmark on its blue sky gradient with clouds. -->
-          <a href="https://skytech.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center rounded bg-[image:var(--glare),linear-gradient(to_bottom,#0670C6,#088BF7_60%,#52AEFA)] bg-cover bg-no-repeat hover:brightness-110" style={`--glare:url(${skytechGlare})`}><img src={skytechLogo} alt="Skytech vremenske postaje" width="300" height="150" class="h-24 w-auto"></a>
+          <a href="https://skytech.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center rounded bg-[image:var(--glare),linear-gradient(to_bottom,#0670C6,#088BF7_60%,#52AEFA)] bg-cover bg-no-repeat hover:brightness-110" style={`--glare:url(${skytechGlare})`}><img loading="lazy" fetchpriority="low" src={skytechLogo} alt="Skytech vremenske postaje" width="300" height="150" class="h-24 w-auto"></a>
           <!-- KOK makes the Skytech stations and runs skytech.si ("Upravitelj spletne strani"); its banner from there. -->
-          <a href="https://www.kok.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white hover:opacity-90"><img src={kokLogo} alt="KOK, proizvodnja elektronskih naprav" width="300" height="108" class="h-auto max-h-full w-full object-contain"></a>
+          <a href="https://www.kok.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white hover:opacity-90"><img loading="lazy" fetchpriority="low" src={kokLogo} alt="KOK, proizvodnja elektronskih naprav" width="300" height="108" class="h-auto max-h-full w-full object-contain"></a>
         </div>
       </div>
       <div data-source="arso" hidden>
         <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
         <!-- As in the ARSO METEO header bar. -->
-        <a href="https://meteo.arso.gov.si/" target="_blank" rel="noopener" class="flex h-16 items-center justify-center rounded bg-[#509ab8] hover:bg-[#6eacc4]"><img src={arsoLogo} alt="ARSO meteo" class="h-6"></a>
+        <a href="https://meteo.arso.gov.si/" target="_blank" rel="noopener" class="flex h-16 items-center justify-center rounded bg-[#509ab8] hover:bg-[#6eacc4]"><img loading="lazy" fetchpriority="low" src={arsoLogo} alt="ARSO meteo" class="h-6"></a>
       </div>
       <div data-source="vetr" hidden>
         <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
@@ -127,14 +131,14 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
       <div data-source="alpejadran" hidden>
         <h3 class="mb-2 text-xs text-zinc-500">Kamere od:</h3>
         <!-- alpejadran.si: its lime-on-charcoal logo (the logo's own background colour). -->
-        <a href="https://alpejadran.si/" target="_blank" rel="noopener" class="flex h-24 items-center gap-3 rounded bg-[#353535] px-3 hover:brightness-125"><img src={alpejadranLogo} alt="" width="128" height="128" class="size-20"><span class="text-xl font-bold tracking-wide text-[#c8e000]">Alpejadran<span class="block text-[10px] font-medium tracking-[0.18em] text-white/70 uppercase">Panorama webcams</span></span></a>
+        <a href="https://alpejadran.si/" target="_blank" rel="noopener" class="flex h-24 items-center gap-3 rounded bg-[#353535] px-3 hover:brightness-125"><img loading="lazy" fetchpriority="low" src={alpejadranLogo} alt="" width="128" height="128" class="size-20"><span class="text-xl font-bold tracking-wide text-[#c8e000]">Alpejadran<span class="block text-[10px] font-medium tracking-[0.18em] text-white/70 uppercase">Panorama webcams</span></span></a>
       </div>
       <div data-source="luftar" hidden>
         <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
-        <a href="https://www.luftar.si/" target="_blank" rel="noopener" class="block overflow-hidden rounded hover:opacity-90"><img src={luftarLogo} alt="KJP Luftar" width="980" height="400" class="h-auto w-full"></a>
+        <a href="https://www.luftar.si/" target="_blank" rel="noopener" class="block overflow-hidden rounded hover:opacity-90"><img loading="lazy" fetchpriority="low" src={luftarLogo} alt="KJP Luftar" width="980" height="400" class="h-auto w-full"></a>
       </div>
     </section>
   </aside>
   </div>
-  <script src="../scripts/map.ts"></script>
+  <script src="../scripts/map-start.ts"></script>
 </Layout>

@@ -16,11 +16,15 @@ function loadStations():Promise<void> {
   if(Date.now()<stationsDue)return Promise.resolve();
   stationsTask??=(async()=>{
     try {
-      const response=await fetch('/api/source?key=stations',{signal:AbortSignal.timeout(30000)});
+      const response=await fetch('/api/source?key=stations',{signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw new Error(`HTTP ${response.status}`);
       const result=await response.json() as {sources:Record<string,Snapshot<unknown>>;nextCheck:number};
       for(const key of stationKeys)if(result.sources[key])snapshots.set(key,result.sources[key]);
       stationsDue=result.nextCheck;wakeAt(stationsDue);
+    } catch (error) {
+      // A poor connection can recover without a browser online event.
+      wakeAt(Date.now()+10000);
+      throw error;
     } finally {stationsTask=null;}
   })();
   return stationsTask;
@@ -80,6 +84,7 @@ export function startPolling(update:()=>Promise<unknown>,tick?:()=>void) {
     finally {lastCheck=Date.now();busy=false;}
   }
   wake=()=>void refresh();
+  window.addEventListener('online',()=>{stationsDue=0;void refresh();});
   setInterval(()=>{if(!document.hidden){tick?.();if(Date.now()-lastCheck>=60000) void refresh();}},60000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden && Date.now()-lastCheck>=60000) void refresh();});
   void refresh();

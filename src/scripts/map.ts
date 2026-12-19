@@ -5,7 +5,9 @@ import '@maptoolkit/maplibre-logo-control/style.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { Station,SnowStation,Reading,WebcamFrame,Avalanche,AvalancheBulletin } from '../lib/sources';
 import type { WindSample } from '../lib/history';
-import { stationSpots } from '../lib/station-spots';
+import { degrees,speed,arrowShape } from './wind';
+import { drawRelief,hasSavedView,savedView } from './relief';
+import { windFeed,refreshWind } from './wind-feed';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
 import { $,escape,date,freshness,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
 import { windCharts,sampleReading,windColor } from './wind-charts';
@@ -39,27 +41,62 @@ function trimStyle(style:StyleSpecification):StyleSpecification {
 }
 // Slovenia and nearby camera sites.
 const mapBounds:[[number,number],[number,number]]=[[11,44.5],[17.1,47.2]];
-// The browser remembers the last map position and reopens there. Without one (first visit, storage
-// blocked), desktop starts on all of Slovenia (all stations) and phones on the home sites
-// Sv. Peter, Stol (Karavanke) and Gozd, with the search bar at the bottom.
-const savedView=read<{center?:unknown;zoom?:unknown}|null>('mapView',null);
-const hasSavedView=Array.isArray(savedView?.center)&&savedView.center.length===2&&savedView.center.every(Number.isFinite)&&Number.isFinite(savedView?.zoom);
 const map=new MapLibre({
   container:'map',...(hasSavedView
     ?{center:savedView!.center as [number,number],zoom:savedView!.zoom as number}
     :matchMedia('(min-width: 768px)').matches
     ?{bounds:[[13.38,45.42],[16.6,46.88]],fitBoundsOptions:{padding:{top:110,bottom:40,left:60,right:60}}}
     :{bounds:[[14.17,46.34],[14.34,46.44]],fitBoundsOptions:{padding:{top:110,bottom:120,left:60,right:60}}}),maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:false,
-  // Maptoolkit "Hiking" (vector, hillshading, contours; free, no key), with the layers above left out (trimStyle).
-  style:'https://styles.maptoolkit.org/hiking.json',
+  // Start with a transparent map. Local relief and observations work without remote tiles.
+  style:{version:8,sources:{},layers:[]},
   maxBounds:mapBounds,
   // Zoom 14 shows about 2.6 km across a phone: enough for a launch or landing field.
   maxZoom:14,
-  transformStyle:(_previous,next)=>trimStyle(next),
+
 });
 map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
 // Resolves once the style is in, so layers of our own (avalanche regions) can be added.
-const mapLoaded=new Promise<void>(resolve=>map.once('load',()=>resolve()));
+const mapLoaded=new Promise<void>(resolve=>map.once('style.load',()=>resolve()));
+const overview=$('overview'),credit=$('relief-credit');
+function positionRelief(){
+  if(!overview.hidden)drawRelief(map.getCenter().toArray(),map.getZoom());
+}
+function showRelief(show:boolean){
+  overview.hidden=credit.hidden=!show;
+  map.getCanvas().style.backgroundColor=show?'transparent':'#f6f7ee';
+  positionRelief();
+}
+positionRelief();
+map.on('move',positionRelief);
+map.on('resize',positionRelief);
+let loadingStyle=false,failed=false;
+async function loadDetails(){
+  if(!navigator.onLine||loadingStyle)return;
+  loadingStyle=true;
+  try {
+    const response=await fetch('https://styles.maptoolkit.org/hiking.json',{signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw new Error('Style unavailable');
+    const style=trimStyle(await response.json());
+    // An avalanche report may already be open when the detailed style arrives.
+    await mapLoaded;
+    const previous=map.getStyle();
+    style.layers=style.layers.filter(layer=>layer.type!=='background');
+    if(previous.sources.avalanche){
+      style.sources.avalanche=previous.sources.avalanche;
+      style.layers.push(...previous.layers.filter(layer=>layer.id.startsWith('avalanche-')));
+    }
+    failed=false;
+    map.setStyle(style,{diff:false});
+  }catch{showRelief(true);}
+  finally{loadingStyle=false;}
+}
+map.on('error',()=>{failed=true;showRelief(true);});
+map.on('idle',()=>{
+  if(map.getSource('mtk')&&!failed&&map.queryRenderedFeatures().some(f=>f.source==='mtk'))showRelief(false);
+});
+addEventListener('offline',()=>showRelief(true));
+addEventListener('online',loadDetails);
+void loadDetails();
 map.on('moveend',()=>{
   const {lng,lat}=map.getCenter();
   save('mapView',{center:[+lng.toFixed(5),+lat.toFixed(5)],zoom:+map.getZoom().toFixed(2)});
@@ -70,21 +107,12 @@ map.addControl(new LogoControl(),'top-left');
 map.addControl(new AttributionControl({compact:false}),'top-right');
 map.addControl(new NavigationControl({showCompass:false}),'bottom-right');
 
-// Compass labels used by both vetr and Skytech tables; the wind comes from this direction.
-const degrees:Record<string,number>={S:0,SV:45,V:90,JV:135,J:180,JZ:225,Z:270,SZ:315};
-const speed=(n:number|null)=>n===null?'—':n.toFixed(1);
-let stations:Station[]=[];
+let stations:Station[]=windFeed.stations;
 let selected:Station|null=null;
 // Each station has two markers: the arrow (focusable, carries the title) and its number label. They are
 // separate so every arrow can draw above every label, including neighbouring stations' labels.
 const markers=new Map<string,Marker>(),labels=new Map<string,Marker>();
 
-// Arrow points downwind. Average inside, gust on the rim.
-function arrowShape(deg:number|undefined,inner:string,outer=inner) {
-  const shape=deg===undefined?'<circle r="7"':'<path d="M0 -14 L12 11 L0 7 L-12 11 Z" transform="rotate('+(deg+180)+')"';
-  return shape+' fill="white" stroke="white" stroke-width="7" stroke-linejoin="round"/>'+
-    shape+' fill="'+inner+'" stroke="'+outer+'" stroke-width="3.5" stroke-linejoin="round"/>';
-}
 function icon(station:Station) {
   const {stale}=freshness(station,Date.now());
   const isSelected=selected?.id===station.id;
@@ -103,14 +131,6 @@ function label(station:Station) {
   return `${station.name} · veter ${speed(station.avg)} m/s · sunki ${speed(station.gust)} m/s · ${station.direction} · ${freshness(station,Date.now()).label}`;
 }
 
-// Until the first data arrives, grey arrows spin at the stations' usual spots (lib/station-spots.ts).
-const placeholders=stationSpots.map(([lat,lon])=>{
-  const element=document.createElement('div');
-  element.className='pointer-events-none';element.setAttribute('aria-hidden','true');
-  element.innerHTML=`<svg viewBox="-18 -18 36 36" width="46" height="46" class="block animate-spin overflow-visible drop-shadow-[0_1px_2px_rgb(0_0_0/0.35)] motion-reduce:animate-none">${arrowShape(0,'#a1a1aa')}</svg>`;
-
-  return new Marker({element}).setLngLat([lon,lat]).addTo(map);
-});
 function renderMarkers() {
 
   const activeIds=new Set(stations.filter(s=>s.location).map(s=>s.id));
@@ -251,8 +271,10 @@ const snowBars=[
   {key:'depth',title:'Snežna odeja',unit:'cm',color:'bg-sky-600'},
 ] as const;
 async function snowItems() {
-  const {data}=await source<SnowStation[]>('snow');
-  if(!data)throw new Error('Snow unavailable');
+  const latest=await source<SnowStation[]>('snow').catch(()=>null);
+  const data=latest?.data??read<SnowStation[]|null>('snow-v1',null);
+  if(!Array.isArray(data))throw new Error('Snow unavailable');
+  if(latest?.data)save('snow-v1',data);
   const amount=(reading:Reading|null,unit:string)=>reading?`${reading.value} ${unit}${reading.hours?`/${reading.hours} h`:''}`:'—';
   const flake='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-sky-600" aria-hidden="true"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>';
   // Hide known zero readings without treating an offline sensor as zero.
@@ -263,7 +285,7 @@ async function snowItems() {
       +(n?.value?`<span class="text-sky-600">+${n.value}${d?'':'<span class="font-normal"> cm</span>'}</span>`:'');
     const name=`${station.name} · ${snowBars.filter(bar=>station[bar.key]).map(bar=>`${bar.title.toLowerCase()} ${amount(station[bar.key],bar.unit)}`).join(' · ')||'Ni podatkov'}`;
     const {depth,newSnow}=station,at=depth?.at??newSnow?.at;
-    const expired=!at||Date.now()-Date.parse(at)>86400000;
+    const expired=!latest?.data||!at||Date.now()-Date.parse(at)>86400000;
     const row={snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
     return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,isExtra)=>{
@@ -390,6 +412,13 @@ const actions=new WeakMap<Marker,(marker:Marker,isExtra?:boolean)=>void>();
 async function addObservations(load:()=>Promise<Item[]>,error:string) {
   try {
     const items=await load();
+    if(load===snowItems){
+      for(const item of observations.filter(item=>item.row.group==='Snežna odeja')){
+        if(openMarker===item.marker)closePanel();
+        item.marker.remove();
+        observations.splice(observations.indexOf(item),1);
+      }
+    }
     for(const item of items)item.marker.addTo(map);
     observations.push(...items);
     syncLocations();
@@ -615,7 +644,7 @@ addEventListener('resize',()=>{if(selected)renderHistory();});
 // ---- List ----
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
-let mode:'map'|'list'='map';
+let mode:'map'|'list'=page.dataset.mode==='list'?'list':'map';
 type ListRow=Row&{id:string;marker:Marker;current:boolean;at:LngLatLike;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windLine?:string};
 let locations:ListRow[]=[];
 function syncLocations(){
@@ -883,16 +912,8 @@ $('site-share').addEventListener('click',async()=>{
 });
 
 async function update() {
-  const errors:string[]=[];
-  await Promise.all(['vetr','skytech','arso','luftar'].map(async key=>{
-    try {
-      const result=await source<Station[]>(key);
-      if(result.data)stations=[...stations.filter(s=>s.source!==key),...result.data];
-      if(result.error)errors.push(`${key}: napaka vira`);
-    } catch {errors.push(`${key}: vir ni dosegljiv`);}
-  }));
-  $('map-status').textContent=errors.join(' · ');
-  for(const placeholder of placeholders.splice(0))placeholder.remove();
+  await refreshWind();
+  stations=windFeed.stations;
   renderMarkers();
   // A shared link opens its site after the first load (once all four listings are in).
   if(linkPending&&stations.length){linkPending=false;openLinked();}
@@ -902,6 +923,10 @@ async function update() {
     await Promise.all([loadHistory(),loadRose()]);
   }
 }
+renderMarkers();
+if(document.activeElement===search)renderResults();
 void addObservations(loadCameras,'Kamere niso na voljo');
-void addObservations(snowItems,'Sneg ni na voljo');
+const refreshSnow=()=>void addObservations(snowItems,'Sneg ni na voljo');
+refreshSnow();
+addEventListener('online',refreshSnow);
 startPolling(update,()=>{renderMarkers();renderHeader();});
