@@ -14,7 +14,7 @@ test('sitemap lists the public pages only',async({request})=>{
   const urls=[...(await (await request.get(`${base}/sitemap-0.xml`)).text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
   expect(urls).toEqual([`${origin}/`,`${origin}/napoved/`]);
 });
-for(const [path,title] of [['/','Agregator · veter v živo, kamere, sneg in reke'],['/napoved/','Napoved za jadralce · Agregator']]) {
+for(const [path,title] of [['/','Agregator · veter v živo, kamere in sneg'],['/napoved/','Napoved za jadralce · Agregator']]) {
   test(`${path}: title, description, canonical and link preview`,async({request})=>{
     const html=await (await request.get(`${base}${path}`)).text();
     expect(html).toContain(`<title>${title}</title>`);

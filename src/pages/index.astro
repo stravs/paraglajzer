@@ -10,18 +10,11 @@ import kokLogo from '../assets/logos/kok.png?url';
 import arsoLogo from '../assets/logos/arso-meteo.svg?url';
 import luftarLogo from '../assets/logos/luftar.svg?url';
 import alpejadranLogo from '../assets/logos/alpejadran.png?url';
-const description='Zemljevid vetra v živo s postaj vetr.si, Skytech, ARSO in Luftar, s spletnimi kamerami, snegom in pretoki rek v Sloveniji.';
+const description='Zemljevid vetra v živo s postaj vetr.si, Skytech, ARSO in Luftar, s spletnimi kamerami in snegom v Sloveniji.';
 // What the site is, for search engines (schema.org).
 const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator',url:Astro.site?.href,inLanguage:'sl',description};
-// Map layers (map.ts, "Layers"). Icons: a windsock on its pole, a round lens on a stand, a snowflake, waves.
-const layers=[
-  {id:'wind',name:'Veter',title:'Veter',path:'<path d="M4 21V3M4 4l17 3.5v3L4 12M9.5 5.1v5.8M15 6.3v3.4"/>'},
-  {id:'cameras',name:'Kamere',title:'Spletne kamere',path:'<circle cx="12" cy="10" r="7"/><circle cx="12" cy="10" r="2.5"/><path d="M9 16.5 7 21h10l-2-4.5"/>'},
-  {id:'snow',name:'Sneg',title:'Sneg',path:'<path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/>'},
-  {id:'rivers',name:'Reke',title:'Pretoki rek',path:'<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/>'},
-];
 ---
-<Layout page="Zemljevid" full title="Agregator · veter v živo, kamere, sneg in reke" description={description}>
+<Layout page="Zemljevid" full title="Agregator · veter v živo, kamere in sneg" description={description}>
   <!-- Start the basemap downloads while the page script still loads: fetch the style now and open the
        connections to the tile, font and icon servers (crossorigin, as MapLibre fetches them with CORS).
        Preloading more (station listings, map worker, tile indexes, label fonts) was measured on a throttled
@@ -37,61 +30,38 @@ const layers=[
        width on phones, under the button on desktop. -->
   <!-- data-drawer (map.ts, setPanel): the open drawer's kind. On desktop it sets --drawer to the drawer's width, and the
        controls below move left by it so the drawer doesn't cover them.
-       Desktop shows the station list as a left column (--list; the controls move right by it). data-mode (map.ts,
-       "List"): phones switch between map and list. -->
-  <div id="map-page" class="group contents md:data-[drawer=wind]:[--drawer:560px] md:data-[drawer=card]:[--drawer:24rem] md:[--list:20rem]">
+       The list overlays the map without resizing it. -->
+  <div id="map-page" class="group contents md:data-[drawer=wind]:[--drawer:560px] md:data-[drawer=card]:[--drawer:24rem] md:data-[mode=list]:[--list:20rem]">
   <Header page="Zemljevid" class="absolute inset-x-0 top-0 z-[700] shadow-md">
     <button id="search-toggle" type="button" aria-expanded="false" aria-controls="search-box" class="grid size-10 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15" aria-label="Išči" title="Išči"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </Header>
-  <!-- The Maptoolkit logo and the map credit are at the top, just under the 56 px header (phones: under the layer
-       tabs, 108 px). Phones: the map/list switch at the bottom (10–54 px); above it the zoom buttons on the right and
-       the time buttons on the left (from 62 px). On desktop the layer bar is in the middle.
-       Control buttons are 44 px (finger size) instead of MapLibre's 29 px, with bigger icons. The markers'
-       z-indexes stay inside their own container (isolate), so arrows never draw over the map controls.
-       With the desktop drawer open, the zoom buttons and the map credit move left of it. -->
-  <div class="absolute inset-0 z-0"><div id="map" class="h-full w-full [&_.maplibregl-canvas-container]:isolate [&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-[6.75rem]! md:[&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:right-[var(--drawer,0px)]! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:transition-[right] [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:duration-300 [&_.maplibregl-ctrl-top-left]:left-[var(--list,0px)]! max-md:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]! [&_.maplibregl-ctrl-group_button]:size-11! [&_.maplibregl-ctrl-group]:rounded-xl! [&_.maplibregl-ctrl-zoom-in_.maplibregl-ctrl-icon]:bg-[length:36px]! [&_.maplibregl-ctrl-zoom-out_.maplibregl-ctrl-icon]:bg-[length:36px]!" role="application" aria-label="Zemljevid postaj"></div></div>
-  <!-- The open layer's list (map.ts, renderList): on phones in list mode over the map, under the layer tabs; on
-       desktop a left column. -->
-  <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-[6.75rem] bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 max-md:group-data-[mode=list]:block md:top-14 md:right-auto md:block md:w-80 md:border-r md:border-zinc-200 md:pb-4">
+  <div class="absolute inset-0 z-0"><div id="map" class="h-full w-full [&_.maplibregl-canvas-container]:isolate [&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! md:[&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:right-[var(--drawer,0px)]! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:transition-[right] [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:duration-300 [&_.maplibregl-ctrl-top-left]:left-[var(--list,0px)]! max-md:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]! [&_.maplibregl-ctrl-group_button]:size-11! [&_.maplibregl-ctrl-group]:rounded-xl! [&_.maplibregl-ctrl-zoom-in_.maplibregl-ctrl-icon]:bg-[length:36px]! [&_.maplibregl-ctrl-zoom-out_.maplibregl-ctrl-icon]:bg-[length:36px]!" role="application" aria-label="Zemljevid postaj"></div></div>
+  <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
+    <div class="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-3 text-sm"><strong id="count"></strong><select id="sort" aria-label="Razvrsti" class="min-h-11 text-brand"><option value="name">Po imenu</option><option value="wind">Najmočnejši veter</option><option value="snow">Največ snega</option></select></div>
     <ul id="list-items"></ul>
   </aside>
   <!-- Search box with its results below; on desktop over the drawer. -->
-  <div id="search-box" class="absolute inset-x-2 top-[7.25rem] md:top-16 z-[650] hidden md:z-[1100] flex-col gap-1 group-data-[search]:flex md:left-auto md:w-80">
+  <div id="search-box" class="absolute inset-x-2 top-16 z-[650] hidden md:z-[1100] flex-col gap-1 group-data-[search]:flex md:left-auto md:w-80">
     <div class="flex rounded-xl bg-white shadow-md">
-      <label for="site-search" class="sr-only">Išči postajo, kamero ali reko</label>
-      <input id="site-search" type="search" placeholder="Išči postajo, kamero, reko…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" class="min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-brand md:text-sm" />
+      <label for="site-search" class="sr-only">Išči lokacijo</label>
+      <input id="site-search" type="search" placeholder="Išči lokacijo…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" class="min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-brand md:text-sm" />
     </div>
     <ul id="search-results" role="listbox" aria-label="Zadetki" hidden class="max-h-[50dvh] overflow-y-auto rounded-xl bg-white py-1 shadow-md md:max-h-80"></ul>
   </div>
-  <!-- Bottom: status and, on phones, the map/list switch at the very bottom (same spot in both modes; above the
-       list). On desktop above the layer bar, centred between the list and the drawer. -->
-  <div class="absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-24 md:transition-[right] md:duration-300">
+  <div class="absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
+    <p id="avalanche-status" role="status" class="mx-auto w-fit rounded bg-white/95 px-2 py-1 text-xs text-zinc-800 empty:hidden"></p>
     <p id="map-status" role="status" class="mx-auto w-fit rounded bg-white/90 px-2 py-1 text-xs text-zinc-600 empty:hidden">Nalaganje…</p>
-    <button id="mode-toggle" type="button" class="mx-auto flex min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark md:hidden">
+    <button id="mode-toggle" type="button" class="mx-auto flex min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark">
       <span class="contents group-data-[mode=list]:hidden"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Seznam</span>
       <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
     </button>
   </div>
-  <!-- Time buttons: arrows at an earlier time, the last few hours in 10-minute steps; hidden until there is history
-       (map.ts, "Time"). Bottom left, opposite the zoom buttons, in their 44 px box style: later, the time
-       shown, earlier. -->
-  <div id="time" hidden class="absolute bottom-[62px] left-[10px] z-[600] flex w-11 flex-col overflow-hidden rounded-xl bg-white ring-2 ring-black/10 max-md:group-data-[mode=list]:hidden md:bottom-2.5 md:left-[calc(var(--list,0px)+10px)]">
-    <button id="time-later" type="button" disabled aria-label="Kasneje" title="Kasneje" class="grid size-11 shrink-0 place-items-center text-zinc-700 hover:bg-zinc-50 hover:text-black disabled:text-zinc-300 disabled:hover:bg-transparent"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
-    <output id="time-label" class="grid h-11 place-items-center border-y border-zinc-200 text-[11px] font-semibold tabular-nums">zdaj</output>
-    <button id="time-earlier" type="button" aria-label="Prej" title="Prej" class="grid size-11 shrink-0 place-items-center text-zinc-700 hover:bg-zinc-50 hover:text-black disabled:text-zinc-300 disabled:hover:bg-transparent"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  <div class="absolute top-24 left-[calc(var(--list,0px)+10px)] z-[590] rounded-xl bg-white/95 text-xs shadow-sm">
+    <label class="flex min-h-10 cursor-pointer items-center gap-2 px-3 font-semibold text-brand-dark">
+      <input id="avalanche-toggle" type="checkbox" aria-label="Nevarnost plazov" autocomplete="off" class="size-4 cursor-pointer accent-brand" />
+      Plazovi
+    </label>
   </div>
-  <!-- Rivers layer: what the flow dots mean (same colours as flowColor in map.ts), stacked bottom left where the
-       time buttons are on the wind layer. -->
-  <p id="river-legend" hidden class="absolute bottom-[62px] left-[10px] z-[600] flex flex-col gap-1 rounded-xl bg-white px-2.5 py-2 text-xs text-zinc-700 ring-2 ring-black/10 max-md:group-data-[mode=list]:hidden md:bottom-2.5 md:left-[calc(var(--list,0px)+10px)]"><span class="font-medium text-zinc-900">Pretok</span><span class="flex items-center gap-1"><span class="size-2.5 rounded-full bg-amber-400"></span>mali</span><span class="flex items-center gap-1"><span class="size-2.5 rounded-full bg-sky-500"></span>običajni</span><span class="flex items-center gap-1"><span class="size-2.5 rounded-full bg-blue-800"></span>velik</span><span class="flex items-center gap-1"><span class="size-2.5 rounded-full bg-red-600"></span>opozorilni</span><span class="flex items-center gap-1"><span class="size-2.5 rounded-full bg-zinc-400"></span>ni ocene</span></p>
-  <!-- Sneg layer: the avalanche danger levels' colours (map.ts, avalanche.ts fills in the rows), in the same spot. -->
-  <p id="avalanche-legend" hidden class="absolute bottom-[62px] left-[10px] z-[600] flex flex-col gap-1 rounded-xl bg-white px-2.5 py-2 text-xs text-zinc-700 ring-2 ring-black/10 max-md:group-data-[mode=list]:hidden md:bottom-2.5 md:left-[calc(var(--list,0px)+10px)]"><span class="font-medium text-zinc-900">Plazovi</span></p>
-  <!-- Layer bar: one layer at a time (map.ts, "Layers"). Phones: tabs with names across the top, under the
-       header, in map and list mode (on the map hidden while the sheet is open). Desktop: a row with names at the bottom, in the middle between list and drawer,
-       narrow enough to stay clear of the zoom buttons. -->
-  <nav id="layers" aria-label="Sloji" class="absolute z-[615] flex bg-white max-md:group-data-[mode=map]:group-data-[drawer]:hidden max-md:inset-x-0 max-md:top-14 max-md:shadow-sm md:bottom-6 md:left-[calc(var(--list,0px)+(100%-var(--list,0px)-var(--drawer,0px))/2)] md:transition-[left] md:duration-300 md:w-[min(28rem,calc(100%-var(--list,0px)-var(--drawer,0px)-8rem))] md:-translate-x-1/2 md:gap-1 md:rounded-2xl md:p-1.5 md:shadow-lg">
-    {layers.map(({id,name,title,path})=><button type="button" data-layer={id} aria-pressed="false" title={title} class="flex h-13 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 aria-pressed:bg-brand aria-pressed:text-white md:h-auto md:rounded-xl md:py-1.5">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={path}></svg><span>{name}</span></button>)}
-  </nav>
   <!-- Panel for whatever was tapped (a station, webcam or snow station): bottom sheet on phones (slides up); on
        desktop a drawer on the right under the header (slides in). Closed = invisible, faded and moved off; see
        setPanel in map.ts. The phone sheet has two heights (data-sheet, map.ts "Phone sheet"): peek (45 %, the map
@@ -124,6 +94,7 @@ const layers=[
     </div>
     <!-- Thanks to the station's data source, in that source's own look; map.ts shows the block for the
          selected station's source (data-source). -->
+    <div id="companions"></div>
     <section id="site-thanks" aria-label="Vir podatkov" class="mt-4 border-t border-zinc-200 pt-3">
       <div data-source="skytech" hidden>
         <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>

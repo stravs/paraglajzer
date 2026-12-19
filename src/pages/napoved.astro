@@ -4,7 +4,7 @@ import Layout from '../layouts/Layout.astro';
 import { chartRegions } from '../lib/jadralci';
 import { layers } from '../lib/sources';
 ---
-<Layout page="Napoved" title="Napoved za jadralce · Agregator" description="Napoved za jadralno padalstvo v Sloveniji: termika in ALADIN po regijah, sondaža Ljubljana, besedilna napoved in radar padavin (ARSO, Zaladin).">
+<Layout page="Napoved za jadralce" description="Napoved za jadralno padalstvo v Sloveniji: termika in ALADIN po regijah, sondaža Ljubljana, besedilna napoved in radar padavin (ARSO, Zaladin).">
   <!-- Phones: one column where the measured sounding comes after ALADIN (CSS order; the chart section and grid
        boxes are dropped with display:contents so the sounding can move). Wider screens: plain order. -->
   <div class="max-md:flex max-md:flex-col">

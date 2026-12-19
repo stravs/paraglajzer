@@ -1,4 +1,4 @@
-// Avalanche bulletins on the Sneg layer (map.ts, loadSnow): names, colours and the region panel. ARSO's for
+// Avalanche bulletins on the optional map layer: names, colours and the region panel. ARSO's for
 // Slovenia, and those of the bordering services (sources.ts, avalancheUrls).
 import type { AvalancheBulletin,AvalancheElevation,AvalancheProblem } from '../lib/sources';
 import { escape,date } from './weather';
@@ -29,7 +29,7 @@ export const avalancheProviders={
   'IT-36':{key:'avalanche:IT-36',name:'FVG · AINEVA',url:'https://bollettini-en.aineva.it/',english:true},
 } as const;
 export type AvalancheProvider=keyof typeof avalancheProviders;
-// The coloured square with the level number: map badge, list icon and panel heading.
+// The coloured square with the level number: bulletin details.
 export function levelBadge(level:number,isStale:boolean,size='size-6 text-xs') {
   const color=isStale?staleColor:dangerColors[level];
   return `<span class="grid ${size} shrink-0 place-items-center rounded font-bold ${level===5&&!isStale?'text-white':'text-zinc-900'} ring-1 ring-black/20" style="background:${color}">${level}</span>`;
@@ -74,5 +74,3 @@ export function avalancheCard(bulletin:AvalancheBulletin,english:boolean) {
     <div class="mt-2">${texts.slice(0,1).join('')}${photos}${texts.slice(1).join('')}</div>
   </div>`;
 }
-// Bottom-left legend on the Sneg layer (index.astro, #avalanche-legend): levels 1–5.
-export const legendRows=()=>dangerNames.slice(1).map((name,i)=>`<span class="flex items-center gap-1.5">${levelBadge(i+1,false,'size-3.5 text-[9px]')}${name}</span>`).join('');

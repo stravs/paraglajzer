@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inGorenjska } from '../src/lib/gorenjska.ts';
-import { parseVetr, parseSkytech, parseFrames, parseThermals, parseArso, parseArsoHistory, parseLuftarHistory, keepMissing, nextVetrCheck, arsoStations, ljubljanaTime, clockSkew, sourceFor, parseSnow, parseRivers, parseAvalanche } from '../src/lib/sources.ts';
+import { parseVetr, parseSkytech, parseFrames, parseThermals, parseArso, parseArsoHistory, parseLuftarHistory, keepMissing, nextVetrCheck, arsoStations, ljubljanaTime, clockSkew, sourceFor, parseSnow, parseAvalanche } from '../src/lib/sources.ts';
 
 test('vetr exposes only normalized weather, not device credentials',()=>{
   const data=[{station:{active:true,name:'test',full_name:'Test',imsi:'secret'},prefsData:{prefs:{send_data_interval_min:'20',phoneNum:'secret'}},windData:{avg:0,max:2,dir:0,timestamp:'2026-10-26T12:00:00+01:00'}}];
@@ -179,12 +179,7 @@ test('ARSO snow table: GeoJSON supplies station positions and latest snow readin
   assert.equal(sourceFor('snow')?.url,'https://vreme.arso.gov.si/api/1.0/snow_geojson/');
   assert.throws(()=>parseSnow('{}'),/Snow table missing/);
 });
-test('ARSO river gauges: only those with a flow, with its rating and flood levels',()=>{
-  const station=(id:string,flow:string)=>`<postaja  sifra="${id}"  wgs84_dolzina="14.5"  wgs84_sirina="46.1"  kota_0="200" ><reka>Ku&#x010D;nica</reka><merilno_mesto>Cankova</merilno_mesto><datum>2026-07-06 22:00</datum><datum_cet>2026-07-06 21:00</datum_cet><vodostaj>54</vodostaj>${flow}<prvi_vv_pretok>600.0</prvi_vv_pretok><drugi_vv_pretok>905.0</drugi_vv_pretok><tretji_vv_pretok>1180.0</tretji_vv_pretok><pretok_znacilni>mali pretok</pretok_znacilni><temp_vode>9.7</temp_vode></postaja>`;
-  const rivers=parseRivers(`<arsopodatki>${station('1100','<pretok>43.4</pretok>')}${station('1200','')}</arsopodatki>`);
-  assert.deepEqual(rivers,[{id:'1100',river:'Kučnica',place:'Cankova',location:[46.1,14.5],observedAt:'2026-07-06T20:00:00.000Z',flow:43.4,rating:'mali pretok',level:54,temperature:9.7,floodFlows:[600,905,1180]}]);
-  assert.throws(()=>parseRivers('<html>changed</html>'));
-});
+test('river source removed',()=>assert.equal(sourceFor('rivers'),null));
 
 test('avalanche bulletin: regions, highest level, height and time splits, problems and texts',()=>{
   // Today's ARSO bulletin (trimmed), and a made-up second one split by height and by morning/afternoon.

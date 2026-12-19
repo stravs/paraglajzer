@@ -2,13 +2,13 @@
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 interface Props {
-  page:'Zemljevid' | 'Napoved' | 'Vetr.si' | 'Ni strani'; full?:boolean;
+  page:'Zemljevid' | 'Napoved za jadralce' | 'Vetr.si' | 'Ni strani'; full?:boolean;
   // Browser tab and search result title; default "<page> · Agregator".
   title?:string; description?:string;
   // Pages search engines should leave out (also kept out of the sitemap in astro.config.mjs).
   noindex?:boolean;
 }
-const { page,full=false,title=`${page} · Agregator`,description='Agregator · vremenska mreža: veter v živo, spletne kamere, sneg in pretoki rek v Sloveniji.',noindex=false }=Astro.props;
+const { page,full=false,title=`${page} · Agregator`,description='Agregator · vremenska mreža: veter v živo, spletne kamere in sneg v Sloveniji.',noindex=false }=Astro.props;
 // Absolute URLs on the production origin (site in astro.config.mjs).
 const canonical=new URL(Astro.url.pathname,Astro.site);
 const image=new URL('/og.png',Astro.site);
@@ -43,7 +43,7 @@ const image=new URL('/og.png',Astro.site);
   <body class="bg-white font-sans text-sm text-zinc-900 antialiased">
     <a href="#content" class="sr-only focus:not-sr-only">Preskoči na podatke</a>
     {!full&&<Header page={page} class="sticky top-0 z-10" />}
-    <main id="content" class:list={[full?'relative h-dvh':'mx-auto max-w-5xl px-3 py-4 sm:px-5']}><h1 class="sr-only">{page}</h1><slot /></main>
+    <main id="content" class:list={[full?'relative h-dvh':'mx-auto max-w-5xl px-3 py-4 sm:px-5']}><h1 class={page==='Napoved za jadralce'?'mb-4 text-xl font-bold tracking-tight':'sr-only'}>{page}</h1><slot /></main>
     <!-- Cloudflare Web Analytics -->
     <script is:inline type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "f37f333137984b38b7ef5080b9fc97b1"}'></script>
     <!-- End Cloudflare Web Analytics -->

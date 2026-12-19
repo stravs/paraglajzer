@@ -313,30 +313,6 @@ export function parseAvalanche(body: string): Avalanche {
   if (!bulletins.length) throw new Error('Avalanche bulletin has no rated regions');
   return { publishedAt: list.map(b => text(b.publicationTime)).filter(Boolean).sort().at(-1) ?? '', bulletins };
 }
-// ARSO river gauges (hidro_podatki_zadnji.xml, every 30 min): only those that measure flow. ARSO rates each flow
-// ("mali pretok", "običajni pretok" …) and gives the flows of its three flood warning levels.
-export const riverUrl = 'https://www.arso.gov.si/xml/vode/hidro_podatki_zadnji.xml';
-export interface RiverStation {
-  id: string; river: string; place: string; location: [number, number]; observedAt: string | null;
-  flow: number; rating: string; level: number | null; temperature: number | null; floodFlows: number[];
-}
-export function parseRivers(xml: string): RiverStation[] {
-  const stations = [...xml.matchAll(/<postaja\s([^>]*)>([\s\S]*?)<\/postaja>/g)].flatMap(([, attributes, body]): RiverStation[] => {
-    const attribute = (name: string) => attributes.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? '';
-    const flow = number(tag(body, 'pretok')), location = coordinates({ lat: attribute('wgs84_sirina'), lon: attribute('wgs84_dolzina') });
-    if (flow === null || !location) return [];
-    // datum_cet is Ljubljana winter time all year.
-    const time = Date.parse(`${tag(body, 'datum_cet').replace(' ', 'T')}:00+01:00`);
-    return [{
-      id: attribute('sifra'), river: plain(tag(body, 'reka')), place: plain(tag(body, 'merilno_mesto')), location,
-      observedAt: Number.isFinite(time) ? new Date(time).toISOString() : null, flow, rating: plain(tag(body, 'pretok_znacilni')).replace(/^!!.*/, ''),
-      level: number(tag(body, 'vodostaj')), temperature: number(tag(body, 'temp_vode')),
-      floodFlows: ['prvi', 'drugi', 'tretji'].map(n => number(tag(body, `${n}_vv_pretok`))).filter(n => n !== null),
-    }];
-  });
-  if (!stations.length) throw new Error('River data missing');
-  return stations;
-}
 // Luftar (Tržič paragliding club) stations: one JSON file each, about 6 h of 10-minute readings,
 // timestamps in Ljubljana wall-clock time without an offset. Positions are approximate.
 export const luftarStations = {
@@ -427,7 +403,6 @@ export function sourceFor(key: string, anchor?: string): Source | null {
   if (key === 'avalanche') return { url:avalancheUrls.SI, interval:1800, parse:parseAvalanche };
   const avalanche = key.match(/^avalanche:(AT-02|AT-06|IT-36)$/);
   if (avalanche) return { url:avalancheUrls[avalanche[1] as keyof typeof avalancheUrls], interval:1800, parse:parseAvalanche };
-  if (key === 'rivers') return { url:riverUrl, interval:1800, parse:parseRivers };
   if (key === 'sounding') return { url:`${ARSO}/uploads/probase/www/observ/upper/sigps_ljubljana-bezigrad_zoom.png`, interval:1800, image:true };
   const [type,id] = key.split(':');
   if (type==='thermal' && key===`thermal:${id}` && Object.hasOwn(thermalRegions,id)) return { url:`${ARSO}/uploads/probase/www/aviation/RSS/termika${id}.xml`, interval:600, parse:parseThermals };
