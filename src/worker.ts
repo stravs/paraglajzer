@@ -2,7 +2,7 @@ import { handle } from '@astrojs/cloudflare/handler';
 import { DurableObject } from 'cloudflare:workers';
 import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type SnowStation, type Station } from './lib/sources';
 import { regionalCharts, type JadralciRun } from './lib/jadralci';
-import { snowArchive, snowDates, recordSnow, type SnowDepths, type SnowLog, type SnowClimate } from './lib/snow-history';
+import { snowArchive, snowObservations, type TemperatureRanges, snowDates, recordSnow, type SnowDepths, type SnowLog, type SnowClimate } from './lib/snow-history';
 import { addReadings, fakeTrail, type Trail } from './lib/trail';
 
 // Set by astro.config.mjs from FAKE_DATA=1 (dev only): the map's history is made up from the current readings.
@@ -65,7 +65,10 @@ export class SourceCache extends DurableObject<Env> {
       const stations=listing.data as SnowStation[]|null;
       if (!stations?.some(station=>station.name===name)) return new Response('Unknown snow station',{status:404});
       const archive=snowArchive(name);
-      const report=archive ? await this.cached('climate-range:'+name,archive) : null;
+      const [report,recent]=await Promise.all([
+        archive ? this.cached('climate-range:'+name,archive) : null,
+        this.cached('today-range:'+name,snowObservations(name)),
+      ]);
       const published=report?.data as SnowClimate|null;
       const now=Date.now();
       const log=recordSnow(await this.ctx.storage.get<SnowLog>('snow-log')??{},stations,now);
@@ -74,8 +77,9 @@ export class SourceCache extends DurableObject<Env> {
         const depth=published?.depths[date]??log[date]?.[name];
         if (depth!==undefined) data[date]=depth;
       }
-      const nextCheck=Math.min(listing.nextCheck,report?.nextCheck??Infinity);
-      return Response.json({data,ranges:published?.ranges,checkedAt:now,fetchedAt:report?.fetchedAt??listing.fetchedAt,nextCheck,error:report?.error??listing.error},
+      const ranges={...recent.data as TemperatureRanges|null,...published?.ranges};
+      const nextCheck=Math.min(listing.nextCheck,recent.nextCheck,report?.nextCheck??Infinity);
+      return Response.json({data,ranges,checkedAt:now,fetchedAt:report?.fetchedAt??listing.fetchedAt,nextCheck,error:report?.error??listing.error},
         {headers:cacheUntil(nextCheck)});
     }
     let source = sourceFor(key);

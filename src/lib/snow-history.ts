@@ -7,7 +7,7 @@ export const snowDay=(time:number)=>calendar.format(time);
 
 // Daily ARSO climate reports use fixed columns. Missing values are spaces,
 // including in columns preceding Sneg, so splitting on whitespace loses data.
-export type TemperatureRanges=Record<string,{min?:number;max?:number}>;
+export type TemperatureRanges=Record<string,{min?:number;max?:number;through?:number}>;
 export interface SnowClimate {depths:SnowDepths; ranges:TemperatureRanges}
 export function parseSnowHistory(body:string):SnowClimate{
   const lines=body.split(/\r?\n/);
@@ -28,6 +28,30 @@ export function parseSnowHistory(body:string):SnowClimate{
   }
   if(!Object.keys(depths).length)throw new Error('Missing snow history');
   return {depths,ranges};
+}
+
+// Today's extrema are provisional until the daily climate report is published.
+export function todayTemperatures(body:string,name:string,now:number):TemperatureRanges{
+  const station=JSON.parse(body).features[0]?.properties;
+  const title=name==='Trije Kralji na Pohorju'?'Sveti Trije Kralji na Pohorju':name;
+  if(station?.title!==title)throw new Error('Unexpected observation station');
+  const today=snowDay(now);
+  const day=station.days.find((d:{date:string})=>d.date===today);
+  let min=Infinity,max=-Infinity,through=0;
+  for(const {valid,t} of day?.timeline??[]){
+    const at=Date.parse(valid);
+    if(!Number.isFinite(at)||at>now||snowDay(at)!==today)continue;
+    if(!/^-?\d+(?:\.\d+)?$/.test(t)||Math.abs(Number(t))>60)continue;
+    min=Math.min(min,Number(t));
+    max=Math.max(max,Number(t));
+    through=Math.max(through,at);
+  }
+  return through?{[today]:{min,max,through}}:{};
+}
+
+export function snowObservations(name:string):Source{
+  return {url:`https://vreme.arso.gov.si/api/1.0/location/observations/?location=${encodeURIComponent(name)}&lang=sl`,
+    interval:600,parse:body=>todayTemperatures(body,name,Date.now())};
 }
 
 // The archive uses shorter names than the live station table.

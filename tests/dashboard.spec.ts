@@ -334,7 +334,7 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   }}));
   await page.route(url=>url.searchParams.get('key')==='snow-history:Kredarica',route=>{
     histories++;
-    return route.fulfill({json:{data:{[day(29)]:0,[day(2)]:75,[day(0)]:120},ranges:{[day(29)]:{min:0},[day(3)]:{min:-2,max:3},[day(2)]:{min:-4.1,max:6.2}},checkedAt:now,nextCheck:now+60000}});
+    return route.fulfill({json:{data:{[day(29)]:0,[day(2)]:75,[day(0)]:120},ranges:{[day(29)]:{min:0},[day(3)]:{min:-2,max:3},[day(2)]:{min:-4.1,max:6.2},[day(0)]:{min:-3.2,max:1.5,through:Date.parse(day(0)+"T12:00Z")}},checkedAt:now,nextCheck:now+60000}});
   });
   const data=[
     {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at}},
@@ -367,7 +367,12 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await expect(chart.locator(':scope > span')).toHaveCount(30);
   const output=panel.locator('[data-snow-history] output');
   await expect(output).toContainText('120 cm');
+  await expect(panel.locator('[data-min]')).toHaveText('-3,2 °C');
+  await expect(panel.locator('[data-max]')).toHaveText('1,5 °C');
+  await expect(panel.locator('[data-temperature] circle')).toHaveCount(2);
+  await expect(panel.locator('[data-through]')).toHaveText(/do 1[34]:00/);
   await chart.press('ArrowLeft');
+  await expect(panel.locator('[data-through]')).toBeEmpty();
   await expect(output).toContainText('Ni podatka');
   await chart.press('ArrowLeft');
   await expect(output).toContainText('75 cm');

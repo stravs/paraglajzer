@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSnowHistory,recordSnow,snowArchive,snowDates } from '../src/lib/snow-history.ts';
+import { todayTemperatures,parseSnowHistory,recordSnow,snowArchive,snowDates } from '../src/lib/snow-history.ts';
 
 test('daily depth is the Sneg column, excluding precipitation, blanks and climate normals',()=>{
   const text=`  Datum     Tpovp  Tpovp_ref  Tmin  Tmin_ref  Tmaks  Tmaks_ref   Pad  Sneg   Sref  SOTr  SORf   Glob
@@ -33,4 +33,19 @@ test('local snow log keeps 30 calendar days across DST, preserves zero and drops
     {...station,depth:{at:'2026-03-29T22:10Z',value:0}},{...station,depth:null},
   ],now);
   assert.deepEqual(data,{'2026-03-01':{Godnje:1},'2026-03-30':{Godnje:0}});
+});
+
+test('today uses Ljubljana midnight, valid readings through now and the requested station',()=>{
+  const now=Date.parse('2026-07-14T01:00Z');
+  const timeline=[
+    {valid:'2026-07-13T21:59Z',t:'-10'},
+    {valid:'2026-07-14T00:40Z',t:'0'},
+    {valid:'2026-07-13T22:00Z',t:'-2.4'},
+    {valid:'2026-07-14T00:50Z',t:''},
+    {valid:'2026-07-14T01:10Z',t:'10'},
+  ];
+  const body=JSON.stringify({features:[{properties:{title:'Kanin',days:[{date:'2026-07-14',timeline}]}}]});
+  assert.deepEqual(todayTemperatures(body,'Kanin',now),{'2026-07-14':{min:-2.4,max:0,through:Date.parse('2026-07-14T00:40Z')}});
+  assert.deepEqual(todayTemperatures(body,'Kanin',now+86400000),{});
+  assert.throws(()=>todayTemperatures(body,'Kredarica',now));
 });

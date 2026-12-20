@@ -26,8 +26,10 @@ function temperatureLines(values:TemperatureRanges[string][]){
       const command=values[i-1]?.[key]===undefined?'M':'L';
       return command+(10*i+5)+' '+y(t)+'l0 0';
     }).join('');
+    const last=values.at(-1)?.[key];
     return `<path d="${path}" stroke="white" stroke-width="4" vector-effect="non-scaling-stroke"/>
-      <path d="${path}" stroke="${color}" stroke-width="2.2" vector-effect="non-scaling-stroke"/>`;
+      <path d="${path}" stroke="${color}" stroke-width="2.2" vector-effect="non-scaling-stroke"/>
+      ${last===undefined?'':`<circle cx="295" cy="${y(last)}" r="3" fill="${color}" stroke="white"/>`}`;
   }
   return `<div class="pointer-events-none absolute inset-0" data-temperature>
     ${ticks}
@@ -77,6 +79,7 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
     ${line?`<div class="mt-1 flex flex-wrap gap-x-4 text-xs font-medium tabular-nums">
       <span class="flex items-center gap-1.5 text-cyan-800"><span class="h-0.5 w-4 bg-cyan-600"></span>Min. <span data-min></span></span>
       <span class="flex items-center gap-1.5 text-red-700"><span class="h-0.5 w-4 bg-red-600"></span>Maks. <span data-max></span></span>
+      <span class="text-zinc-500" data-through></span>
     </div>`:''}
     <div class="mt-4 ml-12 ${line?'mr-11':''}">
       <div class="relative h-28 bg-linear-to-t from-sky-50 to-white">
@@ -101,11 +104,13 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
     let label=shortDate(dates[selected])+' · '+(value===undefined?'Ni podatka':value+' cm');
     output.textContent=label;
     if(line){
-      const {min,max}=temperatures[selected];
+      const {min,max,through}=temperatures[selected];
+      const cutoff=through?'do '+new Date(through).toLocaleTimeString('sl-SI',{timeZone:'Europe/Ljubljana',hour:'2-digit',minute:'2-digit'}):'';
+      target.querySelector('[data-through]')!.textContent=cutoff;
       const low=min===undefined?'—':celsius(min),high=max===undefined?'—':celsius(max);
       target.querySelector('[data-min]')!.textContent=low;
       target.querySelector('[data-max]')!.textContent=high;
-      label+=' · Min. '+low+' · Maks. '+high;
+      label+=' · Min. '+low+' · Maks. '+high+(cutoff?' · '+cutoff:'');
     }
     chart.setAttribute('aria-valuenow',String(selected+1));
     chart.setAttribute('aria-valuetext',label);
