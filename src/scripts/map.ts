@@ -448,11 +448,11 @@ function freeArea() {
     ?{left:list.offsetWidth,right:width-(page.dataset.drawer?panel.offsetWidth:0),top:header.offsetHeight,bottom:height}
     :{left:0,right:width,top:header.offsetHeight,bottom:height};
 }
-// Only explicit navigation from a list, search or shared link moves the map.
 function placePanel() {
   setPanel(true);
   showCompanions();
 }
+// Only map search and shared links move the map.
 function navigate(at:Position) {
   const {left,right,top,bottom}=freeArea();
   const {clientWidth:width,clientHeight:height}=map.root;
@@ -466,7 +466,7 @@ function clearOpen() {
 // Open/close with a slide (up on phones, from the right on desktop) and fade. data-drawer moves the map controls.
 const closedPanel=['invisible','opacity-0','max-md:translate-y-full','md:translate-x-full'];
 function setPanel(open:boolean) {
-  if(open&&!page.dataset.drawer)setSheet(inList()?'full':'peek');
+  if(open&&(inList()||!page.dataset.drawer))setSheet(inList()?'full':'peek');
   for(const name of closedPanel)panel.classList.toggle(name,!open);
   if(open)page.dataset.drawer=kind;else delete page.dataset.drawer;
   renderList();
@@ -801,9 +801,8 @@ function openLocation(row:ListRow){
 function openRow(id:string){
   const row=locations.find(r=>r.id===id);
   if(!row)return;
-  mode='map';showMode();
   openLocation(row);
-  navigate(row.at);
+  if(mode==='map')navigate(row.at);
 }
 const showMode=()=>{
   page.dataset.mode=mode;

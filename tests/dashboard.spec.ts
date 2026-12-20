@@ -129,7 +129,7 @@ test('Zemljevid: search opens combined ARSO observations',async({page})=>{
   await expect(page.locator('#companions')).toContainText('spletna kamera');
   await expect(page.locator('#site-search')).toBeHidden();
 });
-test('Zemljevid: phone list follows viewport and opens a location on the map',async({page})=>{
+test('Zemljevid: phone list opens full height and preserves the viewport and sorting',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const now=Date.now();
   const snow={name:'Zimska postaja',location:[46.39,14.25],depth:{value:12,at:new Date(now).toISOString()},newSnow:null};
@@ -148,10 +148,17 @@ test('Zemljevid: phone list follows viewport and opens a location on the map',as
   await page.locator('#sort').selectOption('name');
   await expect(rows.first()).not.toContainText('Zimska postaja');
   await page.locator('#sort').selectOption('wind');
+  const view=await page.locator('#geography').getAttribute('viewBox');
   await page.locator('#list-items [data-id="vetr-peter"]').click();
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter');
-  await expect(page.locator('#site')).toHaveAttribute('data-sheet','peek');
-  await expect(page.locator('#list')).toBeHidden();
+  await expect(page.locator('#site')).toHaveAttribute('data-sheet','full');
+  await expect(page.locator('#site')).toHaveCSS('height','788px');
+  await page.locator('#site-close').click();
+  await expect(page.locator('#site')).toBeHidden();
+  await expect(page.locator('#list')).toBeVisible();
+  await expect(page.locator('#sort')).toHaveValue('wind');
+  await page.locator('#mode-toggle').click();
+  await expect(page.locator('#geography')).toHaveAttribute('viewBox',view!);
 });
 test('Zemljevid: toggling the list and opening a marker preserve map position',async({page})=>{
   await page.setViewportSize({width:1280,height:800});
@@ -296,6 +303,8 @@ test('Zemljevid: Alpejadran cameras link to the original page without loading me
   await expect(link).toBeVisible();
 
   await page.locator('#site-close').click();
+  await expect(page.locator('#list')).toBeVisible();
+  await page.locator('#mode-toggle').click();
   await page.locator('#search-toggle').click();await page.locator('#site-search').fill('Dom na Vogarju');
   await page.locator('#search-results [role=option]').first().click();
   await expect(card.locator('#site-name')).toHaveText('Dom na Vogarju');
@@ -544,6 +553,10 @@ test('Zemljevid: crop stations, sort the selected list and clear the area',async
   await expect(rows).toHaveCount(count);
   await expect(page.locator('#count')).toHaveText('Izbor · '+count);
   await page.locator('#sort').selectOption('wind');
+  await expect(rows).toHaveCount(count);
+  await rows.first().click();
+  await expect(page.locator('#site')).toHaveAttribute('data-sheet','full');
+  await page.locator('#site-close').click();
   await expect(rows).toHaveCount(count);
   await page.locator('#area-clear').click();
   expect(await rows.count()).toBeGreaterThan(count);
