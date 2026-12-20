@@ -46,6 +46,7 @@ test('Skytech parses table rows and preserves missing wind as null',()=>{
   // Kovk's real ID is not hex ("2oc"); it must still be read, placed on the map and have a graph.
   const [station]=parseSkytech(html);assert.equal(station.name,'Kovk');assert.deepEqual(station.location,[45.8866,13.9592]);
   assert.ok(sourceFor('history:skytech:b4d5f50ce34b6806ee9d904b2f8df2oc'));assert.equal(station.region,'Primorska');assert.equal(station.avg,0);assert.equal(station.gust,null);assert.equal(station.observedAt,'2026-10-26T11:34:00.000Z');
+  assert.equal(station.temperature?.value,8);
   assert.throws(()=>parseSkytech('<html>changed</html>'));
 });
 test('Ljubljana local timestamps use winter and summer offsets',()=>{
@@ -95,11 +96,12 @@ test('ARSO keeps only wind stations and reads recent history newest first',()=>{
   assert.ok(sourceFor('history:arso:KANIN_')?.url.endsWith('/recent/observationAms_KANIN_history.xml'));
 });
 test('Luftar history uses Ljubljana wall-clock times and exact degrees',()=>{
-  const body=JSON.stringify([{timestamp:'2026-10-26T22:01:49',wind_speed:1.3,wind_speed_max:2,wind_direction:154.9},{timestamp:'2026-10-26T21:51:58',wind_speed:-1,wind_speed_max:null,wind_direction:400},{timestamp:'bad'}]);
+  const body=JSON.stringify([{timestamp:'2026-10-26T22:01:49',wind_speed:1.3,wind_speed_max:2,wind_direction:154.9,air_temperature:-3.2},{timestamp:'2026-10-26T21:51:58',wind_speed:-1,wind_speed_max:null,wind_direction:400},{timestamp:'bad'}]);
   const samples=parseLuftarHistory(body);
   assert.deepEqual(samples.map(s=>s.timestamp),['2026-10-26T20:51:00.000Z','2026-10-26T21:01:00.000Z']);
   assert.deepEqual([samples[0].avg,samples[0].gust,samples[0].direction],[null,null,null]);
   assert.equal(samples[1].direction,154.9);
+  assert.equal(samples[1].temperature,-3.2);
   assert.throws(()=>parseLuftarHistory('{}'));
   assert.ok(sourceFor('history:luftar:kriska')?.url.endsWith('wsDataKriskaHiCharts.json'));
   assert.equal(sourceFor('history:luftar:other'),null);
@@ -215,4 +217,14 @@ test('avalanche bulletin: regions, highest level, height and time splits, proble
   assert.throws(()=>parseAvalanche(JSON.stringify({bulletins:[]})));
   assert.ok(sourceFor('avalanche'));assert.ok(sourceFor('avalanche:AT-02'));assert.ok(sourceFor('avalanche:IT-36'));
   assert.equal(sourceFor('avalanche:AT-07'),null); // only the bordering services
+});
+
+test('temperature readings retain their own time, including zero and stations without wind',()=>{
+  const at='2026-10-26T19:50:00.000Z';
+  const [station]=parseVetr('const data = '+JSON.stringify([{station:{active:true,name:'test'},tempData:{temp:-2,timestamp:at}}])+';');
+  assert.deepEqual(station.temperature,{at,value:-2});
+  const xml='<metData><domain_lat>46.3581</domain_lat><domain_lon>13.4744</domain_lon><t>0</t><tsValid_issued_RFC822>26 Oct 2026 19:50:00 +0000</tsValid_issued_RFC822></metData>';
+  const parse=sourceFor('temperatures')!.parse!;
+  assert.deepEqual(parse(xml,0),{'46.3581,13.4744':{at,value:0}});
+  assert.throws(()=>parse(xml.replace('<t>0</t>','<t/>'),0));
 });

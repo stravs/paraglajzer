@@ -10,6 +10,7 @@ export const ARSO = 'https://meteo.arso.gov.si';
 // Zaladin layers offered on Napoved (the regional wind layers 6–10 are left out).
 export const layers = { '1': 'Padavine', '2': 'Veter · 1500 m', '3': 'Veter · 750 m', '4': 'Temperatura', '5': 'Veter · 10 m' } as const;
 export interface Station {
+  temperature?:Reading;
   id: string; name: string; region: string; source: 'vetr' | 'skytech' | 'arso' | 'luftar'; url: string;
   avg: number | null; gust: number | null; direction: string; observedAt: string | null;
   interval: number; note: string; location: [number, number] | null;
@@ -39,6 +40,11 @@ function number(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = typeof value === 'number' ? value : parseFloat(String(value));
   return Number.isFinite(n) ? n : null;
+}
+function airTemperature(raw:unknown,at:string|null):Reading|undefined {
+  const value=number(raw);
+  if(value===null||value < -60||value>60||!at||!Number.isFinite(Date.parse(at)))return;
+  return {value,at};
 }
 // vetr dates wind by the end of its 15-min bin, so the newest reading can sit in the future (10:45 at
 // 10:43). statusData holds the real send time; the earlier of the two is used, so old wind data with a
@@ -75,6 +81,7 @@ export function parseVetr(html: string): Station[] {
     id: `vetr-${e.station.name}`, name: String(e.station.full_name || e.station.name), region: 'Gorenjska', source: 'vetr',
     url: `https://vetr.si/${encodeURIComponent(e.station.name)}`, avg: number(e.windData?.avg), gust: number(e.windData?.max),
     direction: ['S','SV','V','JV','J','JZ','Z','SZ'][e.windData?.dir] || '—',
+    temperature:airTemperature(e.tempData?.temp,e.tempData?.timestamp),
     observedAt: vetrTime(e), sentAt: sendTime(e), interval: number(e.prefsData?.prefs?.send_data_interval_min) || 10,
     note: plain(String(e.station.message || '')),
     location: coordinates(e.station.location) ?? locations[`vetr-${e.station.name}`] ?? null,
@@ -123,7 +130,8 @@ export function parseSkytech(html: string, skew = 0): Station[] {
       // IDs look like hex, but not all are: Kovk's ends in "2oc".
       const id = row[1].match(/show\('graf','([a-z0-9]+)'\)/)?.[1];
       if (cells.length !== 6 || !id || hiddenSkytech.has(id)) continue;
-      stations.push({ id: `skytech-${id}`, name: cells[0], region, source: 'skytech', url: 'https://skytech.si/', avg: number(cells[1]), gust: number(cells[2]), direction: cells[3], observedAt: ljubljanaTime(cells[5], skew), interval: 5, note: '', location: locations[`skytech-${id}`] ?? null });
+      const observedAt=ljubljanaTime(cells[5], skew);
+      stations.push({ id: `skytech-${id}`, name: cells[0], region, source: 'skytech', url: 'https://skytech.si/', avg: number(cells[1]), gust: number(cells[2]), direction: cells[3], observedAt, temperature:airTemperature(cells[4],observedAt), interval: 5, note: '', location: locations[`skytech-${id}`] ?? null });
     }
   }
   if (!stations.length) throw new Error('Station table missing');
@@ -162,6 +170,18 @@ function arsoTime(block: string): string | null {
   const time = Date.parse(tag(block, 'tsValid_issued_RFC822'));
   return Number.isFinite(time) ? new Date(time).toISOString() : null;
 }
+// Snow stations can report temperature without reporting wind. Match only the
+// same coordinates, allowing for the four decimal places in the XML feed.
+export function parseTemperatures(xml:string){
+  const readings:Record<string,Reading>={};
+  for(const block of xml.split('<metData>').slice(1)){
+    const at=coordinates({lat:tag(block,'domain_lat'),lon:tag(block,'domain_lon')});
+    const reading=airTemperature(tag(block,'t'),arsoTime(block));
+    if(at&&reading)readings[at.map(n=>n.toFixed(4)).join(',')]=reading;
+  }
+  if(!Object.keys(readings).length)throw new Error('No temperature readings');
+  return readings;
+}
 // Keeps only stations that report wind. Direction is rounded to 8 points like the other sources.
 export function parseArso(xml: string): Station[] {
   const blocks = xml.split('<metData>').slice(1);
@@ -175,6 +195,7 @@ export function parseArso(xml: string): Station[] {
       source: 'arso', url: 'https://meteo.arso.gov.si/met/sl/app/webmet/', avg, gust: number(tag(block, 'ffmax_val')),
       direction: dir === null ? '—' : compass8(dir),
       // Some stations report every 10 minutes, others every 30.
+      temperature:airTemperature(tag(block,'t'),arsoTime(block)),
       observedAt: arsoTime(block), interval: 30, note: '', location,
     }];
   });
@@ -327,7 +348,7 @@ export function parseLuftarHistory(body: string): WindSample[] {
     const m = String(row?.timestamp ?? '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     if (!m) return [];
     const dir = number(row.wind_direction);
-    return [{ timestamp: localTime(Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5])), avg: speed(row.wind_speed), gust: speed(row.wind_speed_max),
+    return [{ timestamp: localTime(Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5])), temperature:number(row.air_temperature), avg: speed(row.wind_speed), gust: speed(row.wind_speed_max),
       direction: dir === null || dir < 0 || dir > 360 ? null : dir % 360 }];
   }));
 }
@@ -341,7 +362,7 @@ async function loadLuftar(): Promise<Station[]> {
       const samples = parseLuftarHistory(await response.text());
       const latest = samples.findLast(sample => sample.avg !== null) ?? samples.at(-1)!;
       const site = luftarStations[id];
-      return { id: `luftar-${id}`, name: site.name, region: 'Gorenjska', source: 'luftar', url: 'https://www.luftar.si/', avg: latest.avg, gust: latest.gust,
+      return { id: `luftar-${id}`, name: site.name, region: 'Gorenjska', source: 'luftar', url: 'https://www.luftar.si/', avg: latest.avg, gust: latest.gust, temperature:airTemperature(latest.temperature,latest.timestamp),
         direction: latest.direction === null ? '—' : compass8(latest.direction), observedAt: latest.timestamp, interval: 10, note: '', location: [...site.location] };
     } catch { return null; }
   }));
@@ -399,6 +420,7 @@ export function sourceFor(key: string, anchor?: string): Source | null {
   if (key === 'aviation') return { url:`${ARSO}/uploads/probase/www/aviation/fproduct/text/sl/aviation.txt`, interval:600, parse:body => body.replace(/\^/g,'Č').replace(/~/g,'č').replace(/\[/g,'Š').replace(/\{/g,'š').replace(/@/g,'Ž').replace(/`/g,'ž') };
   const webcam=key.match(/^webcam:(METEO-\d{1,6}_(?:n|ne|e|se|s|sw|w|nw))$/);
   if (webcam) return { url:`${ARSO}/uploads/probase/www/observ/webcam/json/sl/webcam_${webcam[1]}_data.json`, interval:600, parse:body=>parseWebcams(`{"series":${body}}`) };
+  if (key === 'temperatures') return {url:`${ARSO}/uploads/probase/www/observ/surface/text/sl/observationAms_si_latest.xml`,interval:600,parse:parseTemperatures};
   if (key === 'snow') return { url:snowUrl, interval:1800, parse:parseSnow };
   if (key === 'avalanche') return { url:avalancheUrls.SI, interval:1800, parse:parseAvalanche };
   const avalanche = key.match(/^avalanche:(AT-02|AT-06|IT-36)$/);

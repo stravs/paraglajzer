@@ -8,7 +8,10 @@ test('daily depth is the Sneg column, excluding precipitation, blanks and climat
 16.12.2026    4.1     -6.2     1.2    -8.6      7.2     -3.6     0.0     0  138.3   7.0   3.4   1.83
 17.12.2026    2.1     -6.3     0.5    -8.7      5.6     -3.6     0.0        140.7   1.9   3.4   1.26
 18.12.2026   -3.4     -6.3    -4.3    -8.7      0.9     -3.7     0.8   151  143.0   0.0   3.4   0.29`;
-  assert.deepEqual(parseSnowHistory(text),{'2026-12-01':58,'2026-12-16':0,'2026-12-18':151});
+  assert.deepEqual(parseSnowHistory(text),{
+    depths:{'2026-12-01':58,'2026-12-16':0,'2026-12-18':151},
+    averages:{'2026-12-01':-0.7,'2026-12-16':4.1,'2026-12-17':2.1,'2026-12-18':-3.4},
+  });
   assert.throws(()=>parseSnowHistory('<html>Unavailable</html>'));
 });
 test('archive resolves ARSO station names including Tomaj–Godnje',()=>{

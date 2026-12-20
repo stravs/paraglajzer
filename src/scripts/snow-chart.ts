@@ -1,19 +1,50 @@
 import { snowDates,snowDay,type SnowDepths } from '../lib/snow-history';
 import type { SnowStation } from '../lib/sources';
-import { read,save,source } from './weather';
+import { read,save,source,type Snapshot } from './weather';
 
 const shortDate=(day:string)=>day.slice(8)+'. '+day.slice(5,7)+'.';
 
+export const celsius=(value:number)=>value.toFixed(1).replace('.',',')+' °C';
+
+function temperatureLine(values:(number|undefined)[]){
+  const samples=values.filter((t):t is number=>Number.isFinite(t));
+  if(!samples.length)return '';
+  const low=Math.min(0,...samples),high=Math.max(0,...samples);
+  const step=[1,2,5,10,15,20].find(n=>Math.ceil(high/n)-Math.floor(low/n)<=4)??30;
+  const bottom=Math.floor(low/step)*step;
+  const top=low===high?step:Math.ceil(high/step)*step;
+  const y=(t:number)=>100*(top-t)/(top-bottom);
+  const ticks=Array.from({length:1+(top-bottom)/step},(_,i)=>{
+    const t=bottom+i*step;
+    return `<span class="absolute left-full ml-1.5 -translate-y-1/2 whitespace-nowrap text-[11px] tabular-nums ${t===0?'font-semibold text-zinc-700':'text-orange-800'}" style="top:${y(t)}%">${t} °C</span>`;
+  }).join('');
+  // Centre on each day's bar. Start a new segment after a missing day.
+  const path=values.map((t,i)=>t===undefined?'':(values[i-1]===undefined?'M':'L')+(10*i+5)+' '+y(t)+'l0 0').join('');
+  return `<div class="pointer-events-none absolute inset-0" data-temperature>
+    ${ticks}
+    <svg class="h-full w-full overflow-visible" viewBox="0 0 300 100" preserveAspectRatio="none" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M0 ${y(0)}H300" stroke="#52525b" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+      <path d="${path}" stroke="white" stroke-width="4" vector-effect="non-scaling-stroke"/>
+      <path d="${path}" stroke="#c2410c" stroke-width="2.2" vector-effect="non-scaling-stroke"/>
+    </svg>
+  </div>`;
+}
+
 export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
   const key='snow-history:'+name;
-  const result=await source<SnowDepths>(key).catch(()=>null);
+  const result:(Snapshot<SnowDepths>&{averages?:Record<string,number>})|null=await source<SnowDepths>(key).catch(()=>null);
+  const tempKey='snow-averages:'+name;
+  const averages=result?.averages??read<Record<string,number>>(tempKey,{});
+  if(result?.averages)save(tempKey,result.averages);
   const saved=read<SnowDepths>(key,{});
   const days=result?.error?{...saved,...result.data}:result?.data??saved;
   if(result?.data&&!result.error)save(key,result.data);
   const dates=snowDates(Date.now());
   const current=depth&&snowDay(Date.parse(depth.at));
   const values=dates.map(day=>current===day?depth?.value:days[day]);
-  const index=values.findLastIndex(value=>value!==undefined);
+  const temperatures=dates.map(day=>averages[day]);
+  const line=temperatureLine(temperatures);
+  const index=values.findLastIndex((value,i)=>value!==undefined||temperatures[i]!==undefined);
   if(index<0){
     target.textContent='Zgodovina snežne odeje ni na voljo.';
     return;
@@ -32,15 +63,17 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
       <span class="w-full rounded-t-[2px] bg-sky-600" style="height:${height}"></span></span>`;
   }).join('');
   target.innerHTML=`
-    <div class="flex items-center justify-between gap-2"><h4 class="font-semibold text-zinc-900">Snežna odeja · 30 dni</h4>
+    <div class="flex flex-wrap items-center justify-between gap-x-2"><h4 class="font-semibold text-zinc-900">Snežna odeja · 30 dni</h4>
       <output class="font-medium tabular-nums text-sky-800"></output></div>
-    <div class="mt-4 ml-12">
+    ${line?'<div class="mt-0.5 flex items-center gap-1.5 text-xs text-orange-800"><span class="h-0.5 w-4 bg-orange-700"></span>Povprečna dnevna temperatura</div>':''}
+    <div class="mt-4 ml-12 ${line?'mr-11':''}">
       <div class="relative h-28 bg-linear-to-t from-sky-50 to-white">
         ${ticks}
         <div role="slider" tabindex="0" aria-label="Višina snežne odeje po dnevih" aria-valuemin="1" aria-valuemax="30"
           class="absolute inset-0 flex cursor-crosshair touch-pan-y select-none focus-visible:outline-brand">
           ${bars}
         </div>
+        ${line}
       </div>
       <div class="mt-2 flex justify-between text-xs tabular-nums">${[0,9,19,29].map(i=>`<span>${shortDate(dates[i])}</span>`).join('')}</div>
     </div>
@@ -53,7 +86,9 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
     selected=Math.max(0,Math.min(29,i));
     chart.children[selected].setAttribute('data-active','');
     const value=values[selected];
-    const label=shortDate(dates[selected])+' · '+(value===undefined?'Ni podatka':value+' cm');
+    const temp=temperatures[selected];
+    const label=shortDate(dates[selected])+' · '+(value===undefined?'Ni podatka':value+' cm')+
+      (temp===undefined?'':' · '+celsius(temp));
     output.textContent=label;
     chart.setAttribute('aria-valuenow',String(selected+1));
     chart.setAttribute('aria-valuetext',label);

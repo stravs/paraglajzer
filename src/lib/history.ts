@@ -1,4 +1,5 @@
 export interface WindSample {
+  temperature?:number|null;
   timestamp:string;
   avg:number|null;
   gust:number|null;

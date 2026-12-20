@@ -1,4 +1,4 @@
-import { snowChart } from './snow-chart';
+import { snowChart,celsius } from './snow-chart';
 import { areaSelection } from './area-selection';
 import { TerrainMap,Marker,meters,type Position,type Bounds } from './terrain-map';
 import { regionPath,avoidStations } from './terrain';
@@ -208,6 +208,15 @@ async function snowItems() {
       const card=openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg · ${row.sub}`,
         `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>
         <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,'arso',isExtra);
+      const table=card.querySelector('tbody')!;
+      if(!isExtra||!selected?.temperature){
+        void source<Record<string,Reading>>('temperatures').then(({data})=>{
+          const reading=data?.[station.location.map(n=>n.toFixed(4)).join(',')];
+          if(!reading)return;
+          table.insertAdjacentHTML('beforeend',`<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm bg-orange-600"></span>Temperatura</th>
+            <td class="py-1 font-semibold tabular-nums">${celsius(reading.value)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${date(reading.at)}</td></tr>`);
+        }).catch(()=>{/* The snow readings still work without the temperature feed. */});
+      }
       void snowChart(card.querySelector<HTMLElement>('[data-snow-history]')!,station);
     })};
   });
@@ -340,7 +349,9 @@ function renderHeader() {
   if(!selected)return;
   const {stale,label}=freshness(selected);
   $('site-name').textContent=selected.name;
-  $('site-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`;
+  const temp=selected.temperature;
+  $('site-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`+
+    (temp?`<span class="block font-medium text-orange-800">Temperatura ${celsius(temp.value)} · ${date(temp.at)}</span>`:'');
 }
 // The panel shows the last 4 hours of readings (before the newest one).
 function recent():WindSample[] {
