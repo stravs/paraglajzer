@@ -10,6 +10,7 @@ export const ARSO = 'https://meteo.arso.gov.si';
 // Zaladin layers offered on Napoved (the regional wind layers 6–10 are left out).
 export const layers = { '1': 'Padavine', '2': 'Veter · 1500 m', '3': 'Veter · 750 m', '4': 'Temperatura', '5': 'Veter · 10 m' } as const;
 export interface Station {
+  elevation?:number;
   temperature?:Reading;
   id: string; name: string; region: string; source: 'vetr' | 'skytech' | 'arso' | 'luftar'; url: string;
   avg: number | null; gust: number | null; direction: string; observedAt: string | null;
@@ -195,6 +196,7 @@ export function parseArso(xml: string): Station[] {
       source: 'arso', url: 'https://meteo.arso.gov.si/met/sl/app/webmet/', avg, gust: number(tag(block, 'ffmax_val')),
       direction: dir === null ? '—' : compass8(dir),
       // Some stations report every 10 minutes, others every 30.
+      elevation:number(tag(block,'domain_altitude'))??undefined,
       temperature:airTemperature(tag(block,'t'),arsoTime(block)),
       observedAt: arsoTime(block), interval: 30, note: '', location,
     }];
@@ -253,7 +255,7 @@ export function parseWebcams(body:string):Record<string,WebcamFrame> {
 export const snowUrl = 'https://vreme.arso.gov.si/api/1.0/snow_geojson/';
 // Value in cm; hours: the period it covers (new snow only); at: observation time.
 export interface Reading { value: number; hours?: number; at: string; }
-export interface SnowStation { name: string; location: [number, number]; newSnow: Reading | null; depth: Reading | null; }
+export interface SnowStation { elevation?:number; name: string; location: [number, number]; newSnow: Reading | null; depth: Reading | null; }
 export function parseSnow(body: string): SnowStation[] {
   const data = JSON.parse(body);
   if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('Snow table missing');
@@ -269,7 +271,8 @@ export function parseSnow(body: string): SnowStation[] {
     if (typeof name !== 'string' || !name.trim() || !Number.isFinite(time)) continue;
     const at = new Date(time).toISOString();
     const depth = number(observation.snow), fresh = number(observation.snowNew_val), minutes = number(observation.interval);
-    stations.push({ name, location: [lat, lon],
+    const elevation=number(feature.properties.altitude);
+    stations.push({ name, location: [lat, lon], ...(elevation===null?{}:{elevation}),
       depth: depth !== null && depth >= 0 ? { value: depth, at } : null,
       newSnow: fresh !== null && fresh >= 0 ? { value: fresh, at, ...(minutes !== null && minutes > 0 ? { hours: minutes / 60 } : {}) } : null,
     });

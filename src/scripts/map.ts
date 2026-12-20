@@ -82,7 +82,7 @@ const cameraPath='<path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1
 let openMarker:Marker|null=null;
 // A row in the station list (see "List"): group heading, title, a small line under it, an icon and a value on the
 // right (icon and value are HTML). Each extra layer's item is its marker with its row.
-interface Row {group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
+interface Row {elevation?:number;group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
 interface Item {marker:Marker;row:Row}
 // The open marker gets a green ring, like a selected station's label.
 const markerButton=(marker:Marker)=>marker.element.firstElementChild as HTMLButtonElement;
@@ -133,7 +133,7 @@ async function loadCameras() {
         `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,'alpejadran',isExtra);
     });
 
-    return {row:{group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
+    return {row:{elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
   });
   // The link-only cameras still work if the ARSO catalog cannot load.
   const data=await fetch('/webcams.json').then(response=>response.ok?response.json():null).catch(()=>null);
@@ -197,7 +197,7 @@ async function snowItems() {
     const name=`${station.name} · ${snowBars.filter(bar=>station[bar.key]).map(bar=>`${bar.title.toLowerCase()} ${amount(station[bar.key],bar.unit)}`).join(' · ')||'Ni podatkov'}`;
     const {depth,newSnow}=station,at=depth?.at??newSnow?.at;
     const expired=!latest?.data||!at||Date.now()-Date.parse(at)>86400000;
-    const row={snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
+    const row={elevation:station.elevation,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
     return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,isExtra)=>{
       const rows=snowBars.filter(bar=>station[bar.key]).map(bar=>{
@@ -205,7 +205,7 @@ async function snowItems() {
         return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
           <td class="py-1 font-semibold tabular-nums">${amount(reading,bar.unit)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${reading?date(reading.at):''}</td></tr>`;
       }).join('');
-      const card=openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg · ${row.sub}`,
+      const card=openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg${altitude(station)} · ${row.sub}`,
         `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>
         <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,'arso',isExtra);
       const table=card.querySelector('tbody')!;
@@ -350,7 +350,7 @@ function renderHeader() {
   const {stale,label}=freshness(selected);
   $('site-name').textContent=selected.name;
   const temp=selected.temperature;
-  $('site-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`+
+  $('site-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)}${altitude(selected)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`+
     (temp?`<span class="block font-medium text-orange-800">Temperatura ${celsius(temp.value)} · ${date(temp.at)}</span>`:'');
 }
 // The panel shows the last 4 hours of readings (before the newest one).
@@ -560,17 +560,55 @@ addEventListener('resize',()=>{if(selected)renderHistory();});
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
 let mode:'map'|'list'=page.dataset.mode==='list'?'list':'map';
-type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windLine?:string};
+type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windArrow?:string};
 let locations:ListRow[]=[];
+const altitude=({elevation}:{elevation?:number})=>elevation===undefined?'':` · ${elevation} m`;
+
+// Group the map only. Keep the individual locations for search, crop and list.
+// Always measure from a fixed anchor so a chain of cameras cannot span a valley.
+const groups=new Map<ListRow,ListRow[]>();
+function groupLocations(){
+  groups.clear();
+  const priority=(r:ListRow)=>r.windArrow?(r.fade?2:0):r.group==='Snežna odeja'?1:3;
+  const anchors:ListRow[]=[];
+  for(const row of [...locations].sort((a,b)=>priority(a)-priority(b))){
+    if(row.group==='Nevarnost plazov')continue;
+    let nearest:ListRow|undefined,limit=1000;
+    if(view.zoom<12)for(const anchor of anchors){
+      const distance=meters(row.at,anchor.at);
+      if(distance<=limit){limit=distance;nearest=anchor;}
+    }
+    if(!nearest){anchors.push(row);continue;}
+    const group=groups.get(nearest)??[nearest];
+    group.push(row);
+    groups.set(nearest,group);
+    groups.set(row,group);
+  }
+}
+const nearby=document.createElement('div');
+nearby.className='flex flex-wrap gap-1 py-2 empty:hidden';
+nearby.id='nearby';
+$('site-card').insertAdjacentElement('beforebegin',nearby);
+function showNearby(){
+  const current=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
+  const group=current&&groups.get(current);
+  const html=group?.map(row=>`<button type="button" data-id="${escape(row.id)}" aria-pressed="${row===current}"
+    class="flex min-h-10 items-center gap-1 rounded-lg bg-zinc-100 px-2 text-left text-xs font-medium aria-pressed:bg-brand/10 aria-pressed:text-brand-dark">
+    <span class="flex items-center [&_svg]:size-4">${row.icon}</span>${escape(row.title)}${altitude(row)}</button>`).join('')??'';
+  if(nearby.innerHTML!==html)nearby.innerHTML=html;
+}
+nearby.addEventListener('click',event=>{
+  const button=(event.target as Element).closest('button');
+  if(!button||button.getAttribute('aria-pressed')==='true')return;
+  const row=locations.find(r=>r.id===button.dataset.id);
+  if(row)openLocation(row);
+});
 function syncLocations(){
   const now=Date.now();
   locations=stations.filter(s=>markers.has(s.id)).map(s=>{
     const {stale,label}=freshness(s,now),marker=markers.get(s.id)!;
-    const windLine=`<span class="flex items-center gap-1.5 tabular-nums ${stale?'text-zinc-500':''}">
-      <svg viewBox="-18 -18 36 36" width="19" height="19" class="overflow-visible shrink-0" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>
-      <b>${speed(s.avg)}</b>${s.gust===null?'':`<span class="font-normal">/ ${speed(s.gust)}</span>`}
-      </span>`;
-    return {id:s.id,windLine,arso:s.source==='arso',marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
+    const windArrow=`<svg viewBox="-18 -18 36 36" width="21" height="21" class="overflow-visible shrink-0 ${stale?'opacity-50':''}" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`;
+    return {id:s.id,elevation:s.elevation,windArrow,arso:s.source==='arso',marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
       icon:`<svg viewBox="-18 -18 36 36" width="26" height="26" class="overflow-visible" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`,
       value:`${speed(s.avg)}<span class="font-normal text-zinc-500">${s.gust===null?'':' / '+speed(s.gust)} m/s</span>`};
   });
@@ -592,7 +630,7 @@ function syncLocations(){
         // Camera names and coordinates vary across providers.
         let nearestMeters=100;
         for(const station of locations){
-          if(!station.windLine&&station.group!=='Snežna odeja')continue;
+          if(!station.windArrow&&station.group!=='Snežna odeja')continue;
           const distance=meters(at,station.marker.at);
           if(distance<=nearestMeters){site=station;nearestMeters=distance;}
         }
@@ -611,33 +649,43 @@ function syncLocations(){
       if(!region)sites.set(key,entry);
     }
   }
+  groupLocations();
   for(const row of locations){
     const el=row.marker.element;
     el.querySelector('[data-extra]')?.remove();
     el.querySelector('[data-station-card]')?.remove();
-    const sensors=row.extras.map(item=>item.row);
-    if(row.primary)sensors.unshift(row.primary);
+    const group=groups.get(row)??[row];
+    el.hidden=group[0]!==row;
+    if(el.hidden){
+      const small=labels.get(row.id);
+      if(small)small.element.hidden=true;
+      continue;
+    }
+    const sensors=group.flatMap(r=>[...(r.primary?[r.primary]:[]),...r.extras.map(item=>item.row)]);
+    const wind=group.find(r=>r.windArrow);
     const snow=sensors.find(sensor=>sensor.group==='Snežna odeja');
-    const camera=sensors.some(sensor=>sensor.group!=='Snežna odeja'&&sensor.group!=='Nevarnost plazov');
-    const mixed=Number(!!row.windLine)+Number(!!snow)+Number(camera)>1;
-    if(view.zoom>=10&&mixed){
+    const camera=sensors.find(sensor=>sensor.group!=='Snežna odeja'&&sensor.group!=='Nevarnost plazov');
+    const mixed=Number(!!wind)+Number(!!snow)+Number(!!camera)>1;
+    if(view.zoom>=9&&mixed){
       const card=document.createElement('span');
       card.dataset.stationCard='';
       card.setAttribute('aria-hidden','true');
-      card.className='absolute top-1/2 left-1/2 z-10 grid w-max max-w-44 -translate-1/2 cursor-pointer gap-1 rounded-lg bg-white px-2.5 py-2 text-left text-sm leading-5 text-zinc-950 shadow-[0_1px_5px_rgb(0_0_0/0.12)]';
+      card.className='absolute top-1/2 left-1/2 z-10 flex w-max -translate-1/2 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-2 py-1.5 text-left text-sm leading-5 text-zinc-950 shadow-[0_1px_5px_rgb(0_0_0/0.12)]';
       const snowLine=snow?`<span class="flex items-center gap-1 tabular-nums ${snow.fade?'opacity-60':''}">${snow.icon}<b>${snow.value}</b></span>`:'';
       const cameraIcon=camera?`<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${cameraPath}</svg>`:'';
-      card.innerHTML=`${row.windLine??''}
-        ${snow||camera?`<span class="flex items-center gap-2">${snowLine}${cameraIcon}</span>`:''}
-        ${row.fade||snow?.fade?`<span class="text-[10px] leading-3 text-amber-800">${escape(row.fade?row.sub.split(' · ').slice(0,2).join(' · '):snow?.sub??'')}</span>`:''}`;
+      const warning=wind?.fade||snow?.fade?'<span class="font-bold text-amber-800" title="Zastareli podatki">!</span>':'';
+      card.innerHTML=(wind?.windArrow??'')+snowLine+cameraIcon+warning;
       el.appendChild(card);
     }
-    if(row.extras.length)el.insertAdjacentHTML('beforeend',`<span data-extra class="pointer-events-none absolute left-full top-0 flex items-center rounded-full bg-white/90 text-xs">${row.extras.map(({row})=>row.icon+(row.snow!==undefined?row.value:'')).join('')}</span>`);
+    const extra=(snow&&snow!==row.primary?snow.icon+snow.value:'')+(camera&&camera!==row.primary?camera.icon:'');
+    if(extra)el.insertAdjacentHTML('beforeend',`<span data-extra class="pointer-events-none absolute left-full top-0 flex w-max items-center whitespace-nowrap rounded-full bg-white/90 text-xs">${extra}</span>`);
   }
+  showNearby();
   layoutMarkers();renderList();
   if(document.activeElement===search)renderResults();
 }
 function showCompanions(){
+  showNearby();
   const site=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
   $('companions').replaceChildren();
   for(const {marker} of site?.extras??[])actions.get(marker)?.(marker,true);
@@ -645,54 +693,51 @@ function showCompanions(){
 // Reserve symbol space first, then fit labels around the surviving symbols.
 function layoutMarkers(){
   const boxes:{x:number;y:number;w:number;h:number}[]=[];
-  function reserve(x:number,y:number,w:number,h:number,ignore=-1){
-    if(boxes.some((b,i)=>i!==ignore&&x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y))return false;
+  function reserve(x:number,y:number,w:number,h:number){
+    if(boxes.some(b=>x<b.x+b.w&&x+w>b.x&&y<b.y+b.h&&y+h>b.y))return false;
     boxes.push({x,y,w,h});return true;
   }
-  const pending:{label:HTMLElement;x:number;y:number;own:number;icon:HTMLElement;extra:HTMLElement|null}[]=[];
   const compact=view.zoom<9;
-  const priority=(row:ListRow)=>row.marker===openMarker||row.id===selected?.id?6:row.group==='Nevarnost plazov'?5:row.extras.length?4:markers.has(row.id)?(row.fade?2:3):row.fade?0:1;
-  const symbols=[...locations].sort((a,b)=>priority(b)-priority(a)).map(row=>{
+  function priority(row:ListRow){
+    const members=groups.get(row)??[row];
+    if(members.some(r=>r.marker===openMarker||r.id===selected?.id))return 6;
+    if(row.group==='Nevarnost plazov')return 5;
+    if(!row.windArrow&&row.group!=='Snežna odeja')return 0;
+    if(row.extras.length||members.length>1)return 4;
+    if(row.windArrow)return row.fade?1:3;
+    return row.fade?1:2;
+  }
+  const symbols=locations.filter(row=>!row.marker.element.hidden).sort((a,b)=>priority(b)-priority(a)).map(row=>{
     const el=row.marker.element,small=labels.get(row.id)?.element;
-    if(small)small.hidden=true;
-    const label=el.querySelector<HTMLElement>('[data-station-card]')??small;
-    if(label)label.hidden=true;
-    const {x,y}=map.project(row.at);
+    const card=el.querySelector<HTMLElement>('[data-station-card]');
+    if(small)small.hidden=compact||!!card;
+    if(card)card.hidden=false;
     const icon=el.firstElementChild as HTMLElement;
     const extra=el.querySelector<HTMLElement>('[data-extra]');
-
-    return {el,label,x,y,icon,extra};
+    return {el,small,card,...map.project(row.at),icon,extra};
   });
-  const sizes=symbols.map(({el,extra})=>[el.offsetWidth,el.offsetHeight,extra?.offsetWidth??0]);
-  for(const [i,{el,label,x,y,icon,extra}] of symbols.entries()){
-    const [w,h,more]=sizes[i];
-    const fits=reserve(x-w/2-1,y-h/2-1,w+2+more,h+2);
-    icon.style.opacity='';
-    if(extra)extra.style.opacity='';
-    icon.style.visibility=fits?'':'hidden';
-    if(extra)extra.style.visibility=icon.style.visibility;
-    el.style.pointerEvents=fits?'':'none';
-    let dot=el.querySelector<HTMLElement>('[data-dot]');
-    if(!fits&&!dot){
-      dot=document.createElement('span');dot.dataset.dot='';
-      dot.className='absolute top-1/2 left-1/2 size-1.5 -translate-1/2 rounded-full bg-zinc-500 ring-1 ring-white pointer-events-auto cursor-pointer';
-      el.appendChild(dot);
+  // Batch measurements before changing visibility. Reserve combined cards before standalone
+  // cameras, then try the compact symbol if there isn't room for the entire card.
+  const sizes=symbols.map(({el,extra,card,small})=>({
+    w:el.offsetWidth,h:el.offsetHeight,more:extra?.offsetWidth??0,
+    cw:card?.offsetWidth??0,ch:card?.offsetHeight??0,
+    sw:small?.offsetWidth??0,sh:small?.offsetHeight??0,
+  }));
+  const pending:{label:HTMLElement;x:number;y:number;w:number;h:number}[]=[];
+  for(const [i,{el,small,card,x,y,icon,extra}] of symbols.entries()){
+    const {w,h,more,cw,ch,sw,sh}=sizes[i];
+    const full=!!card&&reserve(x-cw/2-2,y-ch/2-1,cw+4,ch+2);
+    const fits=full||reserve(x-w/2-1,y-h/2-1,w+2+more,h+2);
+    if(card)card.hidden=!full;
+    icon.style.opacity=full?'0':'';
+    if(extra)extra.style.visibility=full?'hidden':'';
+    el.style.visibility=fits?'':'hidden';
+    if(small&&!card&&!compact){
+      small.hidden=!fits;
+      if(fits)pending.push({label:small,x:x-sw/2,y:y+h/2+2,w:sw,h:sh});
     }
-    if(dot)dot.hidden=fits;
-    if(fits&&label&&!compact)pending.push({label,x,y,own:boxes.length-1,icon,extra});
   }
-  for(const {label} of pending)label.hidden=false;
-  const measured=pending.map(({label})=>[label.offsetWidth,label.offsetHeight]);
-  pending.forEach(({label,x,y,own,icon,extra},i)=>{
-    const [w,h]=measured[i];
-    const card=label.hasAttribute('data-station-card');
-    const top=card?y-h/2:y+boxes[own].h/2+1;
-    label.hidden=!reserve(x-w/2-2,top-1,w+4,h+2,own);
-    if(card&&!label.hidden){
-      icon.style.opacity='0';
-      if(extra)extra.style.opacity='0';
-    }
-  });
+  for(const {label,x,y,w,h} of pending)label.hidden=!reserve(x-2,y-1,w+4,h+2);
   avoidStations(boxes);
 }
 map.on('zoomend',renderMarkers);
@@ -723,7 +768,7 @@ function inView(at:Position) {
 }
 function listTypeOrder(row:ListRow){
   if(row.group==='Snežna odeja'||row.extras.some(item=>item.row.group==='Snežna odeja'))return 0;
-  if(row.windLine)return 1;
+  if(row.windArrow)return 1;
   return row.group==='Nevarnost plazov'?3:2;
 }
 function renderList() {
@@ -750,11 +795,14 @@ listItems.addEventListener('click',event=>{
   const id=(event.target as Element).closest<HTMLElement>('[data-id]')?.dataset.id;
   if(id)openRow(id);
 });
+function openLocation(row:ListRow){
+  if(markers.has(row.id))openSite(row.id);else markerButton(row.marker).click();
+}
 function openRow(id:string){
   const row=locations.find(r=>r.id===id);
   if(!row)return;
   mode='map';showMode();
-  if(markers.has(id))openSite(id);else markerButton(row.marker).click();
+  openLocation(row);
   navigate(row.at);
 }
 const showMode=()=>{

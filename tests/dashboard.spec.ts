@@ -204,6 +204,7 @@ test('Zemljevid: optional desktop viewport list',async({page})=>{
 test('Zemljevid: cameras within 100 m share the wind marker and remain searchable',async({page})=>{
   const cam=JSON.parse(readFileSync('public/webcams.json','utf8')).find((cam:{name:string})=>cam.name==='Krvavec');
   const [lat,lon]=cam.location;
+  await page.addInitScript(center=>localStorage.setItem('mapView',JSON.stringify({center,zoom:12})),[lon,lat]);
   await page.route('**/webcams.json',route=>route.fulfill({json:[
     {...cam,name:'Blizu',location:[lat+0.0007,lon]},
     {...cam,name:'Daleč',location:[lat+0.0012,lon]},
@@ -614,4 +615,53 @@ test('Zemljevid: dragging moves terrain and stations together without redrawing 
   expect(end.left).toBe(start.left);
   expect(end.x).toBeCloseTo(moving.x);
   expect(end.y).toBeCloseTo(moving.y);
+});
+
+test('Zemljevid: group within 1 km, switch readings and separate on zoom',async({page})=>{
+  const now=Date.now(),at=new Date(now).toISOString();
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[15.18,45.55],zoom:11})));
+  const wind={id:'arso-TEST_',name:'Greben',source:'arso',region:'Test',location:[45.55,15.18],elevation:2000,
+    avg:4,gust:7,direction:'S',observedAt:at,interval:10,note:'',url:'/'};
+  const snapshot=(data:unknown[])=>({data,checkedAt:now,fetchedAt:now,nextCheck:now+600000,error:null});
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+600000,sources:{
+    arso:snapshot([wind,{...wind,id:'arso-SOUTH_',name:'Jug',location:[45.545,15.18],avg:2}]),
+    vetr:snapshot([]),skytech:snapshot([]),luftar:snapshot([]),
+  }}}));
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([
+    {name:'Sedlo',elevation:1700,location:[45.5589,15.18],depth:{at,value:66},newSnow:null},
+  ])}));
+  const camera=(name:string,lon:number)=>({name,location:[45.55,lon],region:'Test',images:[],page:'/'});
+  await page.route('**/webcams.json',route=>route.fulfill({json:[
+    camera('Vzhod',15.186),camera('Zahod',15.174),camera('Zunaj',15.193),
+  ]}));
+  await page.goto(base);
+  const card=page.locator('.map-marker[title^="Greben"] [data-station-card]');
+  await expect(card).toHaveText('66 cm');
+  await expect(card.locator('svg')).toHaveCount(3);
+  const centers=await card.locator('svg').evaluateAll(icons=>icons.map(icon=>{
+    const rect=icon.getBoundingClientRect();
+    return rect.top+rect.height/2;
+  }));
+  expect(Math.max(...centers)-Math.min(...centers)).toBeLessThan(1);
+  await expect(card.locator('circle[r="3.5"]')).toHaveCount(1);
+  await expect(page.locator('[data-dot]')).toHaveCount(0);
+  await expect(page.locator('.map-marker[title^="Jug"]')).toBeHidden();
+  await card.click();
+  const group=page.locator('#nearby');
+  await expect(group.locator('button')).toHaveCount(5);
+  await expect(group).not.toContainText('Zunaj');
+  await group.getByText('Sedlo · 1700 m').click();
+  await expect(page.locator('#site-name')).toHaveText('Sedlo');
+  await expect(page.locator('#site-card')).toContainText('66 cm');
+  await group.getByText('Zahod').click();
+  await expect(page.locator('#site-name')).toHaveText('Zahod');
+  await page.locator('#site-close').click();
+  await page.locator('#mode-toggle').click();
+  for(const name of ['Greben','Jug','Sedlo','Zahod','Vzhod','Zunaj'])await expect(page.locator('#list-items')).toContainText(name);
+  await page.locator('#mode-toggle').click();
+  await page.locator('#map').press('+');
+  await expect(page.locator('.map-marker[title^="Jug"]')).toBeVisible();
+  await expect(page.locator('button[title^="Sedlo ·"]')).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
