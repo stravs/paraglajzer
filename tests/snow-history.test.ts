@@ -10,7 +10,8 @@ test('daily depth is the Sneg column, excluding precipitation, blanks and climat
 18.12.2026   -3.4     -6.3    -4.3    -8.7      0.9     -3.7     0.8   151  143.0   0.0   3.4   0.29`;
   assert.deepEqual(parseSnowHistory(text),{
     depths:{'2026-12-01':58,'2026-12-16':0,'2026-12-18':151},
-    averages:{'2026-12-01':-0.7,'2026-12-16':4.1,'2026-12-17':2.1,'2026-12-18':-3.4},
+    ranges:{'2026-12-01':{min:-2.5,max:1.6},'2026-12-16':{min:1.2,max:7.2},
+      '2026-12-17':{min:0.5,max:5.6},'2026-12-18':{min:-4.3,max:0.9}},
   });
   assert.throws(()=>parseSnowHistory('<html>Unavailable</html>'));
 });

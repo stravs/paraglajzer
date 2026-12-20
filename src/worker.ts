@@ -65,7 +65,7 @@ export class SourceCache extends DurableObject<Env> {
       const stations=listing.data as SnowStation[]|null;
       if (!stations?.some(station=>station.name===name)) return new Response('Unknown snow station',{status:404});
       const archive=snowArchive(name);
-      const report=archive ? await this.cached('climate:'+name,archive) : null;
+      const report=archive ? await this.cached('climate-range:'+name,archive) : null;
       const published=report?.data as SnowClimate|null;
       const now=Date.now();
       const log=recordSnow(await this.ctx.storage.get<SnowLog>('snow-log')??{},stations,now);
@@ -75,7 +75,7 @@ export class SourceCache extends DurableObject<Env> {
         if (depth!==undefined) data[date]=depth;
       }
       const nextCheck=Math.min(listing.nextCheck,report?.nextCheck??Infinity);
-      return Response.json({data,averages:published?.averages,checkedAt:now,fetchedAt:report?.fetchedAt??listing.fetchedAt,nextCheck,error:report?.error??listing.error},
+      return Response.json({data,ranges:published?.ranges,checkedAt:now,fetchedAt:report?.fetchedAt??listing.fetchedAt,nextCheck,error:report?.error??listing.error},
         {headers:cacheUntil(nextCheck)});
     }
     let source = sourceFor(key);

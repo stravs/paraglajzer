@@ -324,7 +324,7 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   }}));
   await page.route(url=>url.searchParams.get('key')==='snow-history:Kredarica',route=>{
     histories++;
-    return route.fulfill({json:{data:{[day(29)]:0,[day(2)]:75,[day(0)]:120},averages:{[day(29)]:0,[day(3)]:3,[day(2)]:-4.1},checkedAt:now,nextCheck:now+60000}});
+    return route.fulfill({json:{data:{[day(29)]:0,[day(2)]:75,[day(0)]:120},ranges:{[day(29)]:{min:0},[day(3)]:{min:-2,max:3},[day(2)]:{min:-4.1,max:6.2}},checkedAt:now,nextCheck:now+60000}});
   });
   const data=[
     {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at}},
@@ -360,9 +360,13 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await chart.press('ArrowLeft');
   await expect(output).toContainText('Ni podatka');
   await chart.press('ArrowLeft');
-  await expect(output).toContainText('75 cm · -4,1 °C');
+  await expect(output).toContainText('75 cm');
+  await expect(panel.locator('[data-min]')).toHaveText('-4,1 °C');
+  await expect(panel.locator('[data-max]')).toHaveText('6,2 °C');
   await chart.locator(':scope > span').first().click();
-  await expect(output).toContainText(' · 0 cm · 0,0 °C');
+  await expect(output).toContainText(' · 0 cm');
+  await expect(panel.locator('[data-min]')).toHaveText('0,0 °C');
+  await expect(panel.locator('[data-max]')).toHaveText('—');
   await expect(panel.locator('#site-meta').getByRole('link',{name:'ARSO',exact:true})).toHaveAttribute('href','https://vreme.arso.gov.si/sneg/tabela');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

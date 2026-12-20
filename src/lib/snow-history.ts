@@ -7,12 +7,13 @@ export const snowDay=(time:number)=>calendar.format(time);
 
 // Daily ARSO climate reports use fixed columns. Missing values are spaces,
 // including in columns preceding Sneg, so splitting on whitespace loses data.
-export interface SnowClimate {depths:SnowDepths; averages:Record<string,number>}
+export type TemperatureRanges=Record<string,{min?:number;max?:number}>;
+export interface SnowClimate {depths:SnowDepths; ranges:TemperatureRanges}
 export function parseSnowHistory(body:string):SnowClimate{
   const lines=body.split(/\r?\n/);
   const column=lines.find(line=>line.includes('Datum')&&line.includes('Sneg'))?.indexOf('Sneg');
   if(column===undefined)throw new Error('Missing snow column');
-  const depths:SnowDepths={},averages:Record<string,number>={};
+  const depths:SnowDepths={},ranges:TemperatureRanges={};
   for(const line of lines){
     const date=line.match(/^\s*(\d{1,2})\.\s*(\d{1,2})\.(\d{4})\s/);
     const depth=line.slice(column,column+4).trim();
@@ -20,12 +21,13 @@ export function parseSnowHistory(body:string):SnowClimate{
     const [,d,m,y]=date;
     const day=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
     if(/^\d+$/.test(depth))depths[day]=Number(depth);
-    // Tpovp ends at column 17. Tpovp_ref next to it is the climate normal.
-    const mean=line.slice(10,17).trim();
-    if(/^-?\d+(?:\.\d+)?$/.test(mean))averages[day]=Number(mean);
+    // Tmin and Tmaks end at columns 34 and 51. Skip the adjacent reference normals.
+    const min=line.slice(28,34).trim(),max=line.slice(44,51).trim();
+    if(/^-?\d+(?:\.\d+)?$/.test(min)) (ranges[day]??={}).min=Number(min);
+    if(/^-?\d+(?:\.\d+)?$/.test(max)) (ranges[day]??={}).max=Number(max);
   }
   if(!Object.keys(depths).length)throw new Error('Missing snow history');
-  return {depths,averages};
+  return {depths,ranges};
 }
 
 // The archive uses shorter names than the live station table.
