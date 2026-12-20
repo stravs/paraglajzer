@@ -556,3 +556,30 @@ test('Zemljevid: pinch zoom keeps the midpoint fixed and does not start a crop',
   await expect(page.locator('#area-dialog')).toBeHidden();
   await page.close();
 });
+
+test('Zemljevid: dragging moves terrain and stations together without redrawing each pin',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base);
+  const marker=page.locator('.map-marker[title^="Sv. Peter"]');
+  await expect(marker).toBeAttached({timeout:30000});
+  const position=()=>marker.evaluate(el=>{
+    const {x,y}=el.getBoundingClientRect();
+    const terrain=document.getElementById('relief')!.getBoundingClientRect();
+    return {x,y,left:terrain.left,top:terrain.top,pin:el.style.transform};
+  });
+  const start=await position();
+  await page.mouse.move(150,185);
+  await page.mouse.down();
+  await page.mouse.move(240,245,{steps:10});
+  const moving=await position();
+  expect(moving.pin).toBe(start.pin);
+  expect(moving.left-start.left).toBeCloseTo(90);
+  expect(moving.top-start.top).toBeCloseTo(60);
+  expect(moving.x-start.x).toBeCloseTo(90);
+  expect(moving.y-start.y).toBeCloseTo(60);
+  await page.mouse.up();
+  const end=await position();
+  expect(end.left).toBe(start.left);
+  expect(end.x).toBeCloseTo(moving.x);
+  expect(end.y).toBeCloseTo(moving.y);
+});

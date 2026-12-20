@@ -35,11 +35,13 @@ export function project(lon:number,lat:number){
   const [x,y]=world(lon,lat),[cx,cy]=world(...view.center),unit=2**view.zoom;
   return {x:innerWidth/2+(x-cx)*unit,y:innerHeight/2+(y-cy)*unit};
 }
-export function drawRelief(at:Position,level:number){
+export function drawRelief(at:Position,level:number,padding=0){
   view.center=at;view.zoom=level;
   const w=innerWidth,h=innerHeight;
-  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-  context.clearRect(0,0,w,h);
+  const width=w+2*padding,height=h+2*padding;
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  context.setTransform(1,0,0,1,padding,padding);
+  context.clearRect(-padding,-padding,width,height);
   const unit=2**level,[cx,cy]=world(...at);
   if(image.naturalWidth)context.drawImage(image,w/2-cx*unit,h/2-cy*unit,9*unit,6*unit);
   if(canvas.dataset.labels)return;

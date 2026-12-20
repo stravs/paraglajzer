@@ -23,13 +23,13 @@ export class Marker {
   }
   addTo(map:TerrainMap){
     pins.add(this);
-    map.root.appendChild(this.element);
+    map.scene.appendChild(this.element);
     this.draw();
     return this;
   }
   draw(){
     const {x,y}=project(...this.at);
-    this.element.style.transform=`translate3d(${Math.round(x)}px,${Math.round(y+this.offset)}px,0)`;
+    this.element.style.transform=`translate(${Math.round(x)}px,${Math.round(y+this.offset)}px)`;
   }
   remove(){
     pins.delete(this);
@@ -47,19 +47,27 @@ function gesture(points:Point[]){
 
 export class TerrainMap {
   readonly root=$('map');
+  readonly scene=document.createElement('div');
+  // Keep view at the rendered coordinates while the compositor moves the scene.
+  private camera={...view};
+  private padding=0;
   private scaleAtRest=0;
   private animation=0;
   private wheelTimer=0;
   private frame=0;
   constructor(){
+    this.scene.className='absolute inset-0 will-change-transform';
+    for(const id of ['relief','geography','place-labels'])this.scene.appendChild($(id));
+    this.root.appendChild(this.scene);
+    this.resize();
     this.set(view.center,view.zoom);
-    cancelAnimationFrame(this.frame);
-    this.scaleAtRest=view.zoom;
+    this.scaleAtRest=this.camera.zoom;
     this.draw();
     prepareTerrain(()=>this.schedule());
     this.inputs();
     window.addEventListener('resize',()=>{
-      this.set(view.center,view.zoom);
+      this.resize();
+      this.set(this.camera.center,this.camera.zoom);
       this.root.dispatchEvent(new Event('resize'));
       this.finish();
     });
@@ -67,22 +75,46 @@ export class TerrainMap {
   on(name:'resize'|'moveend'|'zoomend',listener:()=>void){this.root.addEventListener(name,listener);}
   project(at:Position){return project(...at);}
   unproject(p:Position){return unproject(...p);}
+  private resize(){
+    // Extra overview pixels cover the edges during a drag without fetching more tiles.
+    this.padding=Math.min(448,Math.ceil(Math.max(innerWidth,innerHeight)/2));
+    for(const id of ['relief','geography']){
+      Object.assign($(id).style,{
+        position:'absolute',left:-this.padding+'px',top:-this.padding+'px',
+        width:innerWidth+2*this.padding+'px',height:innerHeight+2*this.padding+'px',
+      });
+    }
+  }
   private draw(){
     this.frame=0;
-    drawRelief(view.center,view.zoom);
-    drawTerrain();
+    this.scene.style.transform='';
+    drawRelief(this.camera.center,this.camera.zoom,this.padding);
+    drawTerrain(this.padding);
     for(const pin of pins)pin.draw();
   }
   private schedule(){
-    if(!this.frame)this.frame=requestAnimationFrame(()=>this.draw());
+    if(!this.frame&&!this.scene.style.transform)this.frame=requestAnimationFrame(()=>this.draw());
   }
   private set(center:Position,zoom:number){
     const min=Math.log2(Math.max(innerWidth/8.34,innerHeight/5.34));
-    view.zoom=clamp(zoom,min,14);
+    zoom=clamp(zoom,min,14);
     const [x,y]=world(...center);
-    const w=innerWidth/(2*2**view.zoom),h=innerHeight/(2*2**view.zoom);
-    view.center=unproject(innerWidth/2,innerHeight/2,[clamp(x,.32+w,8.66-w),clamp(y,.34+h,5.68-h)]);
-    this.schedule();
+    const w=innerWidth/(2*2**zoom),h=innerHeight/(2*2**zoom);
+    this.camera={center:unproject(innerWidth/2,innerHeight/2,[clamp(x,.32+w,8.66-w),clamp(y,.34+h,5.68-h)],zoom),zoom};
+  }
+  private move(){
+    cancelAnimationFrame(this.frame);
+    this.frame=0;
+    const [x,y]=world(...view.center),[cx,cy]=world(...this.camera.center);
+    const unit=2**this.camera.zoom,scale=unit/2**view.zoom;
+    const dx=(x-cx)*unit,dy=(y-cy)*unit;
+    // Rebase only when the viewport would expose the edge of the buffered image.
+    if(Math.abs(dx)+innerWidth/2>(innerWidth/2+this.padding)*scale||
+       Math.abs(dy)+innerHeight/2>(innerHeight/2+this.padding)*scale){
+      this.draw();
+      return;
+    }
+    this.scene.style.transform=`translate3d(${dx}px,${dy}px,0) scale(${scale})`;
   }
   private finish(){
     cancelAnimationFrame(this.frame);
@@ -94,15 +126,20 @@ export class TerrainMap {
     }
     this.root.dispatchEvent(new Event('moveend'));
   }
-  stop(){
+  private cancel(){
     cancelAnimationFrame(this.animation);
     clearTimeout(this.wheelTimer);
   }
+  stop(){
+    this.cancel();
+    if(this.scene.style.transform)this.finish();
+  }
   // Keep the point under the fingers fixed when the scale changes.
   private shift(from:Point,to:Point,delta:number){
-    const anchor=world(...unproject(from.x,from.y));
-    const zoom=clamp(view.zoom+delta,Math.log2(Math.max(innerWidth/8.34,innerHeight/5.34)),14);
+    const anchor=world(...unproject(from.x,from.y,world(...this.camera.center),this.camera.zoom));
+    const zoom=clamp(this.camera.zoom+delta,Math.log2(Math.max(innerWidth/8.34,innerHeight/5.34)),14);
     this.set(unproject(innerWidth-to.x,innerHeight-to.y,anchor,zoom),zoom);
+    this.move();
   }
   easeTo({center,zoom,offset}:{center:Position;zoom:number;offset:Position}){
     this.stop();
@@ -111,7 +148,7 @@ export class TerrainMap {
     const step=(now:number)=>{
       const t=matchMedia('(prefers-reduced-motion: reduce)').matches?1:1-(1-clamp((now-start)/300,0,1))**3;
       this.set([x+(target[0]-x)*t,y+(target[1]-y)*t],z+(zoom-z)*t);
-      if(t<1)this.animation=requestAnimationFrame(step);
+      if(t<1){this.move();this.animation=requestAnimationFrame(step);}
       else this.finish();
     };
     this.animation=requestAnimationFrame(step);
@@ -122,7 +159,7 @@ export class TerrainMap {
     const point=(e:MouseEvent)=>({x:e.clientX,y:e.clientY});
     root.addEventListener('pointerdown',e=>{
       if(e.button!==0)return;
-      this.stop();
+      if(!points.size)this.stop();
       moved=points.size>0;
       points.set(e.pointerId,point(e));
       (e.target as Element).setPointerCapture(e.pointerId);
@@ -148,7 +185,7 @@ export class TerrainMap {
     },true);
     root.addEventListener('wheel',e=>{
       e.preventDefault();
-      this.stop();
+      this.cancel();
       const dy=e.deltaY*(e.deltaMode===1?16:1);
       this.shift(point(e),point(e),clamp(-dy/(e.ctrlKey?70:320),-1,1));
       this.wheelTimer=window.setTimeout(()=>this.finish(),120);

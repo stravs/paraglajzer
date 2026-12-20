@@ -105,10 +105,10 @@ function drawLabels(){
   }
   for(const [place,node] of names)if(!active.has(place)){node.remove();names.delete(place);}
 }
-export function drawTerrain(){
+export function drawTerrain(padding:number){
   const [cx,cy]=world(...view.center),unit=2**view.zoom;
   const x=innerWidth/2-cx*unit,y=innerHeight/2-cy*unit;
-  svg.setAttribute('viewBox',[-x,-y,innerWidth,innerHeight].map(n=>n*10000/unit).join(' '));
+  svg.setAttribute('viewBox',[-x-padding,-y-padding,innerWidth+2*padding,innerHeight+2*padding].map(n=>n*10000/unit).join(' '));
   drawLabels();
   clearTimeout(timer);
   if(view.zoom<9.5)return;
