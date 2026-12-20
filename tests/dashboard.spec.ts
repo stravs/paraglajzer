@@ -316,6 +316,13 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   page.on('pageerror',error=>errors.push(error.message));
   // Fixed readings: live ones are often all 0.
   const at='2026-11-06T06:00:00.000Z',now=Date.now();
+  const today=Date.parse(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Ljubljana'}).format(now));
+  const day=(i:number)=>new Date(today-i*86400000).toISOString().slice(0,10);
+  let histories=0;
+  await page.route(url=>url.searchParams.get('key')==='snow-history:Kredarica',route=>{
+    histories++;
+    return route.fulfill({json:{data:{[day(29)]:0,[day(2)]:75,[day(0)]:120},checkedAt:now,nextCheck:now+60000}});
+  });
   const data=[
     {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at}},
     {name:'Ljubljana',location:[46.0658,14.5172],depth:{value:0,at},newSnow:{value:0,hours:12,at}},
@@ -330,11 +337,27 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await expect(page.locator('button[title="Vogel · Ni podatkov"]')).toBeAttached();
   await expect(page.locator('button[title^="Ljubljana · novi sneg"]')).toHaveCount(0);
   // A tap opens both readings with their times in the panel.
+  expect(histories).toBe(0);
   await kredarica.dispatchEvent('click');
   const panel=page.locator('#site');
   await expect(panel.locator('#site-name')).toHaveText('Kredarica');
   await expect(panel.locator('#site-card tr')).toHaveCount(2);
   await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
+  const chart=panel.getByRole('slider',{name:'Višina snežne odeje po dnevih'});
+  await expect(chart).toBeVisible();
+  expect(histories).toBe(1);
+  for(const tick of [0,30,60,90,120]){
+    await expect(panel.locator('[data-snow-history]').getByText(tick+' cm',{exact:true})).toBeVisible();
+  }
+  await expect(chart.locator(':scope > span')).toHaveCount(30);
+  const output=panel.locator('[data-snow-history] output');
+  await expect(output).toContainText('120 cm');
+  await chart.press('ArrowLeft');
+  await expect(output).toContainText('Ni podatka');
+  await chart.press('ArrowLeft');
+  await expect(output).toContainText('75 cm');
+  await chart.locator(':scope > span').first().click();
+  await expect(output).toContainText(' · 0 cm');
   await expect(panel.locator('#site-meta').getByRole('link',{name:'ARSO',exact:true})).toHaveAttribute('href','https://vreme.arso.gov.si/sneg/tabela');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

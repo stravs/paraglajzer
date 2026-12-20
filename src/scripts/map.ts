@@ -1,3 +1,4 @@
+import { snowChart } from './snow-chart';
 import { areaSelection } from './area-selection';
 import { TerrainMap,Marker,meters,type Position,type Bounds } from './terrain-map';
 import { regionPath,avoidStations } from './terrain';
@@ -204,8 +205,10 @@ async function snowItems() {
         return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
           <td class="py-1 font-semibold tabular-nums">${amount(reading,bar.unit)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${reading?date(reading.at):''}</td></tr>`;
       }).join('');
-      openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg · ${row.sub}`,
-        `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>`,'arso',isExtra);
+      const card=openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg · ${row.sub}`,
+        `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>
+        <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,'arso',isExtra);
+      void snowChart(card.querySelector<HTMLElement>('[data-snow-history]')!,station);
     })};
   });
 }

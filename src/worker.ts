@@ -1,7 +1,8 @@
 import { handle } from '@astrojs/cloudflare/handler';
 import { DurableObject } from 'cloudflare:workers';
-import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type Station } from './lib/sources';
+import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type SnowStation, type Station } from './lib/sources';
 import { regionalCharts, type JadralciRun } from './lib/jadralci';
+import { snowArchive, snowDates, recordSnow, type SnowDepths, type SnowLog } from './lib/snow-history';
 import { addReadings, fakeTrail, type Trail } from './lib/trail';
 
 // Set by astro.config.mjs from FAKE_DATA=1 (dev only): the map's history is made up from the current readings.
@@ -37,7 +38,7 @@ export class SourceCache extends DurableObject<Env> {
     // All station listings in one request; each provider is still checked on its own schedule.
     // Cron (scheduled below): wait for the due providers, so the map's history has no gaps.
     if (key === 'refresh') {
-      await Promise.all(stationKeys.map(k => this.cached(k, sourceFor(k)!)));
+      await Promise.all([...stationKeys,'snow'].map(k => this.cached(k, sourceFor(k)!)));
       return new Response(null, {status:204});
     }
     if (key === 'stations') {
@@ -57,6 +58,25 @@ export class SourceCache extends DurableObject<Env> {
       }
       const checkedAt = Math.max(...entries.map(entry => entry.checkedAt));
       return Response.json({data, fetchedAt:checkedAt, checkedAt, nextCheck, error:null}, {headers:cacheUntil(nextCheck)});
+    }
+    if (key.startsWith('snow-history:')) {
+      const name=key.slice('snow-history:'.length);
+      const listing=await this.cached('snow',sourceFor('snow')!);
+      const stations=listing.data as SnowStation[]|null;
+      if (!stations?.some(station=>station.name===name)) return new Response('Unknown snow station',{status:404});
+      const archive=snowArchive(name);
+      const report=archive ? await this.cached(key,archive) : null;
+      const published=report?.data as SnowDepths|null;
+      const now=Date.now();
+      const log=recordSnow(await this.ctx.storage.get<SnowLog>('snow-log')??{},stations,now);
+      const data:SnowDepths={};
+      for (const date of snowDates(now)) {
+        const depth=published?.[date]??log[date]?.[name];
+        if (depth!==undefined) data[date]=depth;
+      }
+      const nextCheck=Math.min(listing.nextCheck,report?.nextCheck??Infinity);
+      return Response.json({data,checkedAt:now,fetchedAt:report?.fetchedAt??listing.fetchedAt,nextCheck,error:report?.error??listing.error},
+        {headers:cacheUntil(nextCheck)});
     }
     let source = sourceFor(key);
     if (!source) return new Response('Unknown source', {status:404});
@@ -164,6 +184,10 @@ export class SourceCache extends DurableObject<Env> {
         entry={data,fetchedAt:now,checkedAt:now,nextCheck:due(source,data,now),error:null,failures:0,
           etag:response.headers.get('ETag') || undefined,modified:response.headers.get('Last-Modified') || undefined,contentType};
         if (source.stations) await this.record(key,data as Station[]);
+        if (key==='snow') {
+          const log=await this.ctx.storage.get<SnowLog>('snow-log')??{};
+          await this.ctx.storage.put('snow-log',recordSnow(log,data as SnowStation[],now));
+        }
       }
       await this.ctx.storage.put(key,entry);
       return entry;
@@ -197,7 +221,7 @@ export default {
       return new Response('Geslo je napačno.', {status:401, headers:{'WWW-Authenticate':'Basic realm="Paraglajzer", charset="UTF-8"', 'Cache-Control':'no-store', 'X-Robots-Tag':'noindex'}});
     if (url.pathname==='/api/source') {
       const key=url.searchParams.get('key') || '';
-      if (key!=='stations' && key!=='trail' && !sourceFor(key)) return new Response('Unknown source',{status:404});
+      if (key!=='stations' && key!=='trail' && !key.startsWith('snow-history:') && !sourceFor(key)) return new Response('Unknown source',{status:404});
       if (request.method!=='GET' && request.method!=='HEAD') return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD'}});
       const stub=env.SOURCES.get(env.SOURCES.idFromName('shared-v1'));
       const response=await stub.fetch(`https://cache.internal/?key=${encodeURIComponent(key)}`);

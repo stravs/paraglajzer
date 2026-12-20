@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseSnowHistory,recordSnow,snowArchive,snowDates } from '../src/lib/snow-history.ts';
+
+test('daily depth is the Sneg column, excluding precipitation, blanks and climate normals',()=>{
+  const text=`  Datum     Tpovp  Tpovp_ref  Tmin  Tmin_ref  Tmaks  Tmaks_ref   Pad  Sneg   Sref  SOTr  SORf   Glob
+ 1.12.2026   -0.7             -2.5              1.6              0.0    58          8.0          2.19
+16.12.2026    4.1     -6.2     1.2    -8.6      7.2     -3.6     0.0     0  138.3   7.0   3.4   1.83
+17.12.2026    2.1     -6.3     0.5    -8.7      5.6     -3.6     0.0        140.7   1.9   3.4   1.26
+18.12.2026   -3.4     -6.3    -4.3    -8.7      0.9     -3.7     0.8   151  143.0   0.0   3.4   0.29`;
+  assert.deepEqual(parseSnowHistory(text),{'2026-12-01':58,'2026-12-16':0,'2026-12-18':151});
+  assert.throws(()=>parseSnowHistory('<html>Unavailable</html>'));
+});
+test('archive resolves ARSO station names including Tomaj–Godnje',()=>{
+  assert.match(snowArchive('Kanin')!.url,/kanin\/last30days_kanin.txt$/);
+  assert.match(snowArchive('Bohinjska Češnjica')!.url,/last30days_bohinjska-cesnjica.txt$/);
+  assert.match(snowArchive('Trije Kralji na Pohorju')!.url,/last30days_sveti-trije-kralji.txt$/);
+  assert.match(snowArchive('Godnje')!.url,/last30days_tomaj.txt$/);
+  assert.equal(snowArchive('../kanin'),null);
+});
+test('local snow log keeps 30 calendar days across DST, preserves zero and drops stale values',()=>{
+  const now=Date.parse('2026-03-29T22:30Z');
+  const dates=snowDates(now);
+  assert.equal(dates.length,30);
+  assert.equal(dates[0],'2026-03-01');
+  assert.equal(dates.at(-1),'2026-03-30');
+  const station={name:'Godnje',location:[45,14] as [number,number],newSnow:null};
+  const data=recordSnow({'2026-02-28':{Godnje:3},'2026-03-01':{Godnje:1}},[
+    {...station,depth:{at:'2026-03-29T22:10Z',value:0}},{...station,depth:null},
+  ],now);
+  assert.deepEqual(data,{'2026-03-01':{Godnje:1},'2026-03-30':{Godnje:0}});
+});
