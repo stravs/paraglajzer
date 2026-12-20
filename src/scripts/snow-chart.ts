@@ -28,7 +28,7 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
     </div>`).join('');
   const bars=values.map(value=>{
     const height=value===undefined?'0':value===0?'2px':`max(3px, ${100*value/max}%)`;
-    return `<span class="flex h-full flex-1 items-end rounded-sm px-px data-active:bg-sky-100 data-active:[&>span]:bg-sky-900">
+    return `<span class="relative flex h-full flex-1 items-end px-px data-active:after:absolute data-active:after:inset-x-px data-active:after:-bottom-1.5 data-active:after:h-0.5 data-active:after:rounded-full data-active:after:bg-zinc-800">
       <span class="w-full rounded-t-[2px] bg-sky-600" style="height:${height}"></span></span>`;
   }).join('');
   target.innerHTML=`
@@ -42,7 +42,7 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
           ${bars}
         </div>
       </div>
-      <div class="mt-1 flex justify-between text-xs tabular-nums">${[0,9,19,29].map(i=>`<span>${shortDate(dates[i])}</span>`).join('')}</div>
+      <div class="mt-2 flex justify-between text-xs tabular-nums">${[0,9,19,29].map(i=>`<span>${shortDate(dates[i])}</span>`).join('')}</div>
     </div>
     ${!result?.data||result.error?'<p class="mt-1 text-xs">Zadnje shranjene meritve</p>':''}`;
   const chart=target.querySelector<HTMLElement>('[role=slider]')!;
