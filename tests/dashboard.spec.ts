@@ -54,25 +54,31 @@ test('Zemljevid: live markers, site panel with wind graph only',async({page})=>{
   page.on('request',request=>{const url=new URL(request.url());if(url.pathname==='/api/source')keys.push(url.searchParams.get('key')||'');});
   await page.goto(base);
   await expect(page.locator('header')).toContainText('Agregator');
-  const peter=page.locator('.maplibregl-marker[title^="Sv. Peter"]');
+  const peter=page.locator('.map-marker[title^="Sv. Peter"]');
   await expect(peter).toBeAttached({timeout:45000});
   // Skytech covers all of Slovenia; vetr, ARSO and Luftar only Gorenjska (and Kamnik).
-  expect(await page.locator('.maplibregl-marker[title*=" · veter "]').count()).toBeGreaterThan(40);
-  await expect(page.locator('.maplibregl-marker[title^="Donačka gora"]')).toHaveCount(1);
-  await expect(page.locator('.maplibregl-marker[title^="Bilje"]')).toHaveCount(0); // ARSO outside Gorenjska stays off
-  await expect(page.locator('.maplibregl-marker[title^="Velika planina"]')).toHaveCount(1); // Kamnik is included
+  expect(await page.locator('.map-marker[title*=" · veter "]').count()).toBeGreaterThan(40);
+  await expect(page.locator('.map-marker[title^="Donačka gora"]')).toHaveCount(1);
+  await expect(page.locator('.map-marker[title^="Bilje"]')).toHaveCount(0); // ARSO outside Gorenjska stays off
+  await expect(page.locator('.map-marker[title^="Velika planina"]')).toHaveCount(1); // Kamnik is included
   // Independent feeds stay accessible even at matching or nearby positions.
-  await expect(page.locator('.maplibregl-marker[title^="Gozd"]')).toHaveCount(2);
-  await expect(page.locator('.maplibregl-marker[title^="Vogar"]')).toHaveCount(2);
-  await expect(page.locator('.maplibregl-marker[title^="Vogar - Bohinj"]')).toHaveCount(1);
+  await expect(page.locator('.map-marker[title^="Gozd"]')).toHaveCount(2);
+  await expect(page.locator('.map-marker[title^="Vogar"]')).toHaveCount(2);
+  await expect(page.locator('.map-marker[title^="Vogar - Bohinj"]')).toHaveCount(1);
   // Kriška gora: only the Luftar station; the offline Skytech one is left out.
-  await expect(page.locator('.maplibregl-marker[title^="Kriška gora"]')).toHaveCount(1);
-  await expect(page.locator('.maplibregl-marker[title^="Stol · veter"]').first()).toBeAttached(); // The second feed is intermittent.
+  await expect(page.locator('.map-marker[title^="Kriška gora"]')).toHaveCount(1);
+  await expect(page.locator('.map-marker[title^="Stol · veter"]').first()).toBeAttached(); // The second feed is intermittent.
   await expect(page.locator('#time')).toHaveCount(0);
   expect(keys).not.toContain('trail');
   expect(keys.some(key=>key.startsWith('avalanche'))).toBe(false);
   await expect(page.locator('button[title^="Nevarnost plazov: "]')).toHaveCount(0);
   expect(keys.some(key=>key.startsWith('history:'))).toBe(false);
+  // A stalled station can have just one sample. Home needs two distinct readings.
+  await page.route(url=>url.searchParams.get('key')==='history:vetr:peter',route=>{
+    const now=Date.now();
+    const data=[1,2].map(avg=>({avg,gust:avg+1,direction:0,timestamp:new Date(now-(2-avg)*600000).toISOString()}));
+    return route.fulfill({json:{data,checkedAt:now,fetchedAt:now,nextCheck:now+60000}});
+  });
   await peter.dispatchEvent('click'); // Neighbouring markers overlap at the start zoom.
   await expect(page.locator('#site')).toBeVisible();
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter');
@@ -94,7 +100,7 @@ test('Zemljevid: live markers, site panel with wind graph only',async({page})=>{
 test('Zemljevid: search finds a site without diacritics and opens it',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Kriška gora ·"]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Kriška gora ·"]')).toBeAttached({timeout:45000});
   // The header's search button opens the search box.
   await expect(page.locator('#site-search')).toBeHidden();
   await page.locator('#search-toggle').click();
@@ -114,7 +120,7 @@ test('Zemljevid: search finds a site without diacritics and opens it',async({pag
 test('Zemljevid: search opens combined ARSO observations',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
   await page.locator('#search-toggle').click();
   await page.locator('#site-search').fill('krvavec');
   const camera=page.locator('#search-results [role="option"]',{hasText:'Krvavec'}).filter({has:page.locator('svg circle[r="3.5"]')});
@@ -129,7 +135,7 @@ test('Zemljevid: phone list follows viewport and opens a location on the map',as
   const snow={name:'Zimska postaja',location:[46.39,14.25],depth:{value:12,at:new Date(now).toISOString()},newSnow:null};
   await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data:[snow],checkedAt:now,nextCheck:now+1800000,error:null}}));
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Sv. Peter"]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Sv. Peter"]')).toBeAttached({timeout:45000});
   await expect(page.locator('#list')).toBeHidden();
   await page.locator('#mode-toggle').click();
   await expect(page.locator('#list')).toBeVisible();
@@ -152,7 +158,7 @@ test('Zemljevid: toggling the list and opening a marker preserve map position',a
   // Zoomed in on the home sites, so far stations are out of view (the desktop start view shows them all).
   await page.addInitScript(()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('mapView',JSON.stringify({center:[14.25,46.39],zoom:11}));}});
   await page.goto(base);
-  const peter=page.locator('.maplibregl-marker[title^="Sv. Peter"]');
+  const peter=page.locator('.map-marker[title^="Sv. Peter"]');
   await expect(peter).toBeAttached({timeout:45000});
   await page.waitForTimeout(1000);
   const center=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mapView')??'null')?.center);
@@ -168,7 +174,7 @@ test('Zemljevid: toggling the list and opening a marker preserve map position',a
 test('Zemljevid: phone sheet opens at peek height, the handle makes it full',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);
-  const peter=page.locator('.maplibregl-marker[title^="Sv. Peter"]');
+  const peter=page.locator('.map-marker[title^="Sv. Peter"]');
   await expect(peter).toBeAttached({timeout:45000});
   await peter.dispatchEvent('click');
   const sheet=page.locator('#site');
@@ -203,9 +209,9 @@ test('Zemljevid: cameras within 100 m share the wind marker and remain searchabl
     {...cam,name:'Daleč',location:[lat+0.0012,lon]},
   ]}));
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"] [data-extra]')).toBeAttached({timeout:45000});
-  await expect(page.locator('.maplibregl-marker[hidden] button[title="Spletna kamera: Blizu"]')).toHaveCount(1);
-  await expect(page.locator('.maplibregl-marker:not([hidden]) button[title="Spletna kamera: Daleč"]')).toHaveCount(1);
+  await expect(page.locator('.map-marker[title^="Krvavec"] [data-extra]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[hidden] button[title="Spletna kamera: Blizu"]')).toHaveCount(1);
+  await expect(page.locator('.map-marker:not([hidden]) button[title="Spletna kamera: Daleč"]')).toHaveCount(1);
   await page.locator('#search-toggle').click();
   await page.locator('#site-search').fill('Blizu');
   await page.locator('#search-results [role=option]').click();
@@ -221,19 +227,18 @@ test('Zemljevid: a combined wind and camera site loads images only when opened',
   const cam=JSON.parse(readFileSync('public/webcams.json','utf8')).find((cam:{name:string})=>cam.name==='Krvavec');
   await page.addInitScript(([lat,lon])=>{if(!localStorage.getItem('mapView'))localStorage.setItem('mapView',JSON.stringify({center:[lon,lat],zoom:12}));},cam.location);
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeVisible({timeout:45000});
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"] [data-extra]')).toBeAttached();
+  await expect(page.locator('.map-marker[title^="Krvavec"]')).toBeVisible({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Krvavec"] [data-extra]')).toBeAttached();
   expect(requests.filter(url=>url.includes('KRVAVEC_dir'))).toHaveLength(0);
-  const cardMarker=page.locator('.maplibregl-marker[title^="Krvavec"] [data-station-card]');
+  const cardMarker=page.locator('.map-marker[title^="Krvavec"] [data-station-card]');
   await expect(cardMarker).not.toContainText('Krvavec');
-  await expect(page.locator('.maplibregl-marker[title^="Sv. Peter"] [data-station-card]')).toHaveCount(0);
+  await expect(page.locator('.map-marker[title^="Sv. Peter"] [data-station-card]')).toHaveCount(0);
   await expect(cardMarker.locator('svg[viewBox="-18 -18 36 36"]')).toHaveCount(1);
   await expect(cardMarker.locator('circle[r="3.5"]')).toHaveCount(1);
   await cardMarker.click();
   // Phones: it opens in the bottom sheet, not a bubble.
   const card=page.locator('#site');
   await expect(card.locator('#site-name')).toHaveText('Krvavec');
-  await expect(page.locator('.maplibregl-popup')).toHaveCount(0);
   await expect(card.locator('#companions img')).toHaveCount(cam.images.length);
   await expect(card.locator('#site-wind')).toBeVisible();
   await page.locator('#site-close').click();
@@ -250,7 +255,7 @@ test('Zemljevid: Kredarica keeps its snow and camera box without wind',async({pa
     await page.route('**/api/source?key='+key,route=>route.fulfill({json:{data:key==='snow'?[snow]:[],checkedAt:now,nextCheck:now+600000,error:null}}));
   }
   await page.goto(base);
-  const box=page.locator('.maplibregl-marker:has(button[title^="Kredarica ·"]) [data-station-card]');
+  const box=page.locator('.map-marker:has(button[title^="Kredarica ·"]) [data-station-card]');
   await expect(box).toBeVisible({timeout:30000});
   await expect(box).toContainText('100 cm');
   await expect(box.locator('svg')).toHaveCount(2);
@@ -318,7 +323,7 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   ];
   await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
   const kredarica=page.locator('button[title^="Kredarica · novi sneg"]');
   await expect(kredarica).toHaveText('120 cm+15');
   await expect(kredarica.locator('span').first()).not.toHaveCSS('display','none');
@@ -383,7 +388,7 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   let photoLoaded=false;
   await page.route('**/media_files/SI/test.webp',route=>{photoLoaded=true;return route.fulfill({status:404});});
   await page.goto(base);
-  await expect(page.locator('.maplibregl-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
+  await expect(page.locator('.map-marker[title^="Krvavec"]')).toBeAttached({timeout:45000});
 
   const toggle=page.getByRole('checkbox',{name:'Nevarnost plazov'});
   await expect(toggle).not.toBeChecked();
@@ -442,7 +447,7 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
 
 test('Skytech site opens with its own history',async({page})=>{
   await page.goto(base);
-  const site=page.locator('.maplibregl-marker[title^="Potoška gora"]');
+  const site=page.locator('.map-marker[title^="Potoška gora"]');
   await expect(site).toBeAttached({timeout:45000});
   await site.dispatchEvent('click');
   await expect(page.locator('#site-name')).toHaveText('Potoška gora');
@@ -480,4 +485,74 @@ test('Zemljevid: a link with the site name opens it; the address follows the ope
   await expect(page.locator('#site-name')).toHaveText('Potoška gora',{timeout:45000});
   await page.locator('#site-close').click();
   await expect(page).toHaveURL(`${base}/`);
+});
+
+test('Zemljevid: crop stations, sort the selected list and clear the area',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base);
+  await expect(page.locator('.map-marker[title^="Sv. Peter"]')).toBeAttached({timeout:30000});
+  await expect(page.locator('button[title^="Spletna kamera:"]').first()).toBeAttached();
+  const dialog=page.locator('#area-dialog'),apply=page.locator('#area-apply');
+  const crop=(await page.locator('#area-start').boundingBox())!;
+  expect(crop.x+crop.width).toBeGreaterThan(370);
+  await page.locator('#area-start').click();
+  await expect(dialog).toBeVisible();
+  const frame=page.locator('#area-frame'),before=(await frame.boundingBox())!;
+  const corner=page.locator('[data-handle="nw"]');
+  await corner.hover();
+  await page.mouse.down();
+  await page.mouse.move(before.x+110,before.y+50,{steps:10});
+  await page.mouse.up();
+  expect((await frame.boundingBox())!.width).toBeLessThan(before.width-90);
+  const count=Number((await apply.innerText()).match(/\d+/)?.[0]);
+  expect(count).toBeGreaterThan(0);
+  await apply.click();
+  const rows=page.locator('#list-items button');
+  await expect(rows).toHaveCount(count);
+  await expect(page.locator('#count')).toHaveText('Izbor · '+count);
+  await page.locator('#sort').selectOption('wind');
+  await expect(rows).toHaveCount(count);
+  await page.locator('#area-clear').click();
+  expect(await rows.count()).toBeGreaterThan(count);
+  await page.locator('#mode-toggle').click();
+  await expect(dialog).toBeHidden();
+});
+
+test('Zemljevid: long press opens a movable area and Escape cancels it',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await page.goto(base);
+  await expect(page.locator('#area-start')).toBeVisible({timeout:30000});
+  await page.mouse.move(450,330);
+  await page.mouse.down();
+  await expect(page.locator('#area-dialog')).toBeVisible({timeout:2000});
+  await page.mouse.up();
+  const frame=page.locator('#area-frame'),before=(await frame.boundingBox())!;
+  await page.locator('[data-handle="move"]').press('ArrowRight');
+  expect((await frame.boundingBox())!.x).toBeCloseTo(before.x+10);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#area-dialog')).toBeHidden();
+  await expect(page.locator('#list')).toBeHidden();
+  await page.locator('#area-start').click();
+  await page.locator('#area-cancel').click();
+  await expect(page.locator('#area-dialog')).toBeHidden();
+});
+
+test('Zemljevid: pinch zoom keeps the midpoint fixed and does not start a crop',async({browser})=>{
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.25,46.39],zoom:11})));
+  await page.goto(base);
+  await expect(page.locator('#map[data-ready]')).toBeVisible();
+  const client=await page.context().newCDPSession(page);
+  const touch=(type:'touchStart'|'touchMove'|'touchEnd',distance:number)=>client.send('Input.dispatchTouchEvent',{
+    type,touchPoints:distance?[-1,1].map((sign,id)=>({x:195+sign*distance,y:422,id})):[]
+  });
+  await touch('touchStart',50);
+  await touch('touchMove',100);
+  await touch('touchEnd',0);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.mapView).zoom)).toBeCloseTo(12);
+  const center=await page.evaluate(()=>JSON.parse(localStorage.mapView).center);
+  expect(center[0]).toBeCloseTo(14.25,5);
+  expect(center[1]).toBeCloseTo(46.39,5);
+  await expect(page.locator('#area-dialog')).toBeHidden();
+  await page.close();
 });

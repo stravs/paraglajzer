@@ -6,3 +6,9 @@ Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (
 Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
 Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+Local detail tiles generated from Mapzen Skadi elevation data, 2026-12-19.
+Geography and place names © OpenStreetMap contributors, ODbL 1.0.
+https://www.openstreetmap.org/copyright
+Extract from https://download.geofabrik.de/europe/slovenia.html
+Derived database available as /geography.json and /places.json under ODbL 1.0.

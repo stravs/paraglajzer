@@ -1,4 +1,4 @@
-// The first view needs neither WebGL nor a response from the tile servers.
+// The first view needs no detail tiles or interactive controls.
 import { $,date,escape,freshness } from './weather';
 import { firstView,project } from './relief';
 import { windFeed,refreshWind } from './wind-feed';
@@ -70,9 +70,24 @@ void refresh();
 addEventListener('online',refresh,options);
 const timer=setInterval(refresh,60000);
 if(import.meta.env.PROD&&'serviceWorker' in navigator){
+  const button=$<HTMLButtonElement>('save-map');
+  void navigator.serviceWorker.ready.then(registration=>{
+    button.hidden=false;
+    button.onclick=()=>{
+      button.disabled=true;
+      button.textContent='Shranjujem …';
+      registration.active?.postMessage('save-map');
+    };
+  });
+  navigator.serviceWorker.addEventListener('message',event=>{
+    const saved=event.data?.saved;
+    if(typeof saved!=='number')return;
+    button.disabled=saved>=0;
+    button.textContent=saved<0?'Poskusi znova':saved===100?'Zemljevid shranjen':'Shranjujem · '+saved+' %';
+  });
   void navigator.serviceWorker.register('/sw.js').catch(()=>{/* Storage may be disabled. */});
 }
-// Never wait for terrain, the map library or the network before showing saved observations.
+// Never wait for terrain, the map controls or the network before showing saved observations.
 void import('./map').then(()=>{
   early.abort();
   clearInterval(timer);

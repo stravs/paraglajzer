@@ -35,17 +35,21 @@ const preloadScriptImports = {
       const home = await readFile(root + '/index.html', 'utf8');
       const core = ['/', '/relief.webp', '/relief.txt', ...new Set(
         Array.from(home.matchAll(/(?:src|href)="(\/_astro\/[^"]+\.js)"/g), match => match[1]))];
-      const extra = ['/webcams.json', '/relief-detail.webp', '/avalanche-regions.json'];
+      const extra = ['/geography.json', '/places.json', '/webcams.json', '/relief-detail.webp', '/avalanche-regions.json'];
       for await (const file of glob('_astro/*.{js,mjs}', {cwd:root})) {
-        if (!core.includes('/'+file) && !/^_astro\/(napoved|vetr)\./.test(file)) extra.push('/'+file);
+        if (!core.includes('/'+file) && !/^_astro\/(napoved|vetr)\./.test(file)) extra.unshift('/'+file);
       }
       const hash = createHash('sha256').update(home).update(extra.join(','));
       for (const file of [...core,...extra]) {
         if (file!=='/' && !file.startsWith('/_astro/')) hash.update(await readFile(root+file));
       }
+      const tiles = [];
+      for await (const file of glob('terrain/*.webp',{cwd:root})) tiles.push('/'+file);
+      const terrain = createHash('sha256');
+      for (const tile of tiles.sort()) terrain.update(tile).update(await readFile(root+tile));
       const worker = await readFile(new URL('./scripts/map-worker.js',import.meta.url),'utf8');
       const config = `const VERSION='${hash.digest('hex').slice(0,16)}',CORE=${JSON.stringify(core)},EXTRA=${JSON.stringify(extra)};\n`;
-      await writeFile(root+'/sw.js',config+worker);
+      await writeFile(root+'/sw.js',config+`const TERRAIN='agregator-terrain-${terrain.digest('hex').slice(0,16)}',TILES=${JSON.stringify(tiles)};\n`+worker);
     },
   },
 };

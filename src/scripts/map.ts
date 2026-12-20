@@ -1,12 +1,10 @@
-import { AttributionControl,Map as MapLibre,Marker,NavigationControl,setWorkerUrl,type GeoJSONSourceSpecification,type LngLatLike,type StyleSpecification } from 'maplibre-gl';
-import { LogoControl } from '@maptoolkit/maplibre-logo-control';
-import '@maptoolkit/maplibre-logo-control/style.css';
-// MapLibre finds its worker next to its own module, which Vite moves; point it at the real file.
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { areaSelection } from './area-selection';
+import { TerrainMap,Marker,meters,type Position,type Bounds } from './terrain-map';
+import { regionPath,avoidStations } from './terrain';
+import { view } from './relief';
 import type { Station,SnowStation,Reading,WebcamFrame,Avalanche,AvalancheBulletin } from '../lib/sources';
 import type { WindSample } from '../lib/history';
 import { degrees,speed,arrowShape } from './wind';
-import { drawRelief,hasSavedView,savedView } from './relief';
 import { windFeed,refreshWind } from './wind-feed';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
 import { $,escape,date,freshness,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
@@ -15,98 +13,8 @@ import { windRose } from './rose';
 import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
 import type { WindRose } from '../lib/rose';
 
-// Flat, north-up Maptoolkit map (with contours, no hillshade): no tilt or rotation, so arrows keep true
-// compass angles.
-setWorkerUrl(workerUrl);
-// Maptoolkit layers left out for a cleaner flying map, by layer-id prefix: all roads (cable cars too), hiking
-// routes, points of interest (generic, drinking water, climbing, huts), buildings, protected areas, province
-// borders, rocks, land use, sea depth and the hillshades (their elevation tiles were the map's biggest
-// download). Kept: contours, peaks, places, water and country borders.
-const hiddenMapLayers=['road_','nature_pedestrian','poi_generic','poi_drinking','poi_climbing','poi_hut','building_',
-  'border_protected','border_admin_province','nature_rocks','nature_landuse','water_bathymetry','relief_hillshade'];
-// A lighter style for a faster first load. A map tile is drawn only once all its fonts and images have arrived, so:
-// - all labels use one font (Ysabeau Regular) instead of eleven (other Ysabeau cuts, Noto Sans); each font
-//   costs ~160 KB for the Slovenian letters;
-// - the "nature" texture sprite (~0.8 MB, faint forest and tidal-flat patterns) and its layers are left out, as is
-//   the icon sprite that only hidden layers used;
-// - sources no remaining layer uses are dropped, so their TileJSON and tiles aren't fetched.
-const font='Ysabeau Regular';
-function trimStyle(style:StyleSpecification):StyleSpecification {
-  const layers=(JSON.parse(JSON.stringify(style.layers).replace(/"(?:Ysabeau|Noto Sans)[^"]*"/g,JSON.stringify(font))) as StyleSpecification['layers'])
-    .filter(layer=>!hiddenMapLayers.some(prefix=>layer.id.startsWith(prefix))&&!JSON.stringify(layer).includes('"nature:'));
-  const used=new Set(layers.map(layer=>'source' in layer?layer.source:undefined));
-  return {...style,layers,
-    sources:Object.fromEntries(Object.entries(style.sources).filter(([id])=>used.has(id))),
-    sprite:Array.isArray(style.sprite)?style.sprite.filter(sprite=>sprite.id==='water'):style.sprite};
-}
-// Slovenia and nearby camera sites.
-const mapBounds:[[number,number],[number,number]]=[[11,44.5],[17.1,47.2]];
-const map=new MapLibre({
-  container:'map',...(hasSavedView
-    ?{center:savedView!.center as [number,number],zoom:savedView!.zoom as number}
-    :matchMedia('(min-width: 768px)').matches
-    ?{bounds:[[13.38,45.42],[16.6,46.88]],fitBoundsOptions:{padding:{top:110,bottom:40,left:60,right:60}}}
-    :{bounds:[[14.17,46.34],[14.34,46.44]],fitBoundsOptions:{padding:{top:110,bottom:120,left:60,right:60}}}),maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:false,
-  // Start with a transparent map. Local relief and observations work without remote tiles.
-  style:{version:8,sources:{},layers:[]},
-  maxBounds:mapBounds,
-  // Zoom 14 shows about 2.6 km across a phone: enough for a launch or landing field.
-  maxZoom:14,
-
-});
-map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
-// Resolves once the style is in, so layers of our own (avalanche regions) can be added.
-const mapLoaded=new Promise<void>(resolve=>map.once('style.load',()=>resolve()));
-const overview=$('overview'),credit=$('relief-credit');
-function positionRelief(){
-  if(!overview.hidden)drawRelief(map.getCenter().toArray(),map.getZoom());
-}
-function showRelief(show:boolean){
-  overview.hidden=credit.hidden=!show;
-  map.getCanvas().style.backgroundColor=show?'transparent':'#f6f7ee';
-  positionRelief();
-}
-positionRelief();
-map.on('move',positionRelief);
-map.on('resize',positionRelief);
-let loadingStyle=false,failed=false;
-async function loadDetails(){
-  if(!navigator.onLine||loadingStyle)return;
-  loadingStyle=true;
-  try {
-    const response=await fetch('https://styles.maptoolkit.org/hiking.json',{signal:AbortSignal.timeout(15000)});
-    if(!response.ok)throw new Error('Style unavailable');
-    const style=trimStyle(await response.json());
-    // An avalanche report may already be open when the detailed style arrives.
-    await mapLoaded;
-    const previous=map.getStyle();
-    style.layers=style.layers.filter(layer=>layer.type!=='background');
-    if(previous.sources.avalanche){
-      style.sources.avalanche=previous.sources.avalanche;
-      style.layers.push(...previous.layers.filter(layer=>layer.id.startsWith('avalanche-')));
-    }
-    failed=false;
-    map.setStyle(style,{diff:false});
-  }catch{showRelief(true);}
-  finally{loadingStyle=false;}
-}
-map.on('error',()=>{failed=true;showRelief(true);});
-map.on('idle',()=>{
-  if(map.getSource('mtk')&&!failed&&map.queryRenderedFeatures().some(f=>f.source==='mtk'))showRelief(false);
-});
-addEventListener('offline',()=>showRelief(true));
-addEventListener('online',loadDetails);
-void loadDetails();
-map.on('moveend',()=>{
-  const {lng,lat}=map.getCenter();
-  save('mapView',{center:[+lng.toFixed(5),+lat.toFixed(5)],zoom:+map.getZoom().toFixed(2)});
-});
-// Maptoolkit's terms require its logo and a fully visible credit on the map.
-// Both at the top, just under the header (index.astro); the bottom has the buttons.
-map.addControl(new LogoControl(),'top-left');
-map.addControl(new AttributionControl({compact:false}),'top-right');
-map.addControl(new NavigationControl({showCompass:false}),'bottom-right');
-
+const map=new TerrainMap();
+map.root.dataset.ready='';
 let stations:Station[]=windFeed.stations;
 let selected:Station|null=null;
 // Each station has two markers: the arrow (focusable, carries the title) and its number label. They are
@@ -118,7 +26,7 @@ function icon(station:Station) {
   const isSelected=selected?.id===station.id;
   const fill=windColor(station.avg),stroke=windColor(station.gust??station.avg);
   const deg=degrees[station.direction];
-  const size=map.getZoom()<9?23:34;
+  const size=view.zoom<9?23:34;
   const shape=arrowShape(deg,fill,stroke);
   const fade=stale&&!isSelected?'opacity-50 hover:opacity-100':'';
   const text=`${speed(station.avg)}${station.gust===null?'':`<span class="font-normal text-zinc-600"> / ${speed(station.gust)}</span>`}${stale?' · !':''}`;
@@ -147,13 +55,15 @@ function renderMarkers() {
       labelElement.className='cursor-pointer';labelElement.setAttribute('aria-hidden','true');
       for(const target of [element,labelElement])target.addEventListener('click',event=>{event.stopPropagation();openSite(station.id);});
       element.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSite(station.id);}});
-      marker=new Marker({element}).setLngLat(at).addTo(map);
-      labelMarker=new Marker({element:labelElement,anchor:'top'}).setLngLat(at).addTo(map);
+      marker=new Marker(element,at).addTo(map);
+      labelMarker=new Marker(labelElement,at,true).addTo(map);
       markers.set(station.id,marker);labels.set(station.id,labelMarker);
     }
     const {arrow,label:text,labelTop}=icon(station);
-    const element=marker.setLngLat(at).setOffset([0,0]).getElement();
-    const labelElement=labelMarker.setLngLat(at).setOffset([0,labelTop]).getElement();
+    marker.at=labelMarker.at=at;
+    labelMarker.offset=labelTop;
+    marker.draw();labelMarker.draw();
+    const element=marker.element,labelElement=labelMarker.element;
     element.innerHTML=arrow;labelElement.innerHTML=text;
     // All arrows above all labels; within each, selected above fresh above stale, so live readings are
     // not hidden by dead stations.
@@ -174,7 +84,7 @@ let openMarker:Marker|null=null;
 interface Row {group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
 interface Item {marker:Marker;row:Row}
 // The open marker gets a green ring, like a selected station's label.
-const markerButton=(marker:Marker)=>marker.getElement().firstElementChild as HTMLButtonElement;
+const markerButton=(marker:Marker)=>marker.element.firstElementChild as HTMLButtonElement;
 function ring(marker:Marker|null,on:boolean) {
   marker&&markerButton(marker).classList.toggle('ring-2',on);marker&&markerButton(marker).classList.toggle('ring-brand',on);
 }
@@ -203,7 +113,7 @@ function overlayMarker([lat,lon]:[number,number],className:string,html:string,na
   const button=element.firstElementChild as HTMLButtonElement;
   button.setAttribute('aria-label',name);button.title=name;
 
-  const marker=new Marker({element}).setLngLat([lon,lat]);
+  const marker=new Marker(element,[lon,lat]);
   actions.set(marker,onClick);
   element.addEventListener('click',event=>{event.stopPropagation();onClick(marker);});
   return marker;
@@ -328,9 +238,7 @@ function clearAvalanche(){
   for(const item of avalancheItems)item.marker.remove();
   avalancheItems=[];
   avalancheRegions.clear();
-  for(const id of ['avalanche-line','avalanche-fill'])if(map.getLayer(id))map.removeLayer(id);
-  if(map.getSource('avalanche'))map.removeSource('avalanche');
-  map.getCanvas().style.cursor='';
+  $('avalanche-areas').replaceChildren();
   syncLocations();
 }
 avalancheToggle.addEventListener('change',refreshAvalanche);
@@ -359,7 +267,6 @@ async function loadAvalanche(request:number) {
   // A region's bulletin comes from its own service (Carinthia's file also covers parts of Tyrol, for example).
   const byRegion=new Map<string,AvalancheBulletin>();
   providers.forEach(([provider],i)=>{for(const bulletin of results[i]?.bulletins??[])for(const id of bulletin.regions)if(id.startsWith(provider))byRegion.set(id,bulletin);});
-  await mapLoaded;
   if(request!==avalancheRequest)return;
   const previous=[...avalancheRegions].find(([,marker])=>marker===openMarker)?.[0];
   if(avalancheItems.length)clearAvalanche();
@@ -377,16 +284,17 @@ async function loadAvalanche(request:number) {
       icon:levelBadge(level,isStale),value:dangerNames[level]}});
     avalancheRegions.set(id,marker);
   }
-  // The coloured regions, once the map style is in; drawn under the first label layer.
   if(!items.length)throw new Error('No rated regions');
-  const features=regions.features.flatMap(feature=>{
-    const bulletin=byRegion.get(feature.properties.id);
-    return bulletin?[{...feature,properties:{...feature.properties,color:stale(bulletin)?staleColor:dangerColors[bulletin.level]}}]:[];
-  });
-  const below=map.getStyle().layers.find(layer=>layer.type==='symbol')?.id;
-  map.addSource('avalanche',{type:'geojson',data:{type:'FeatureCollection',features} as GeoJSONSourceSpecification['data']});
-  map.addLayer({id:'avalanche-fill',type:'fill',source:'avalanche',paint:{'fill-color':['get','color'],'fill-opacity':0.18}},below);
-  map.addLayer({id:'avalanche-line',type:'line',source:'avalanche',paint:{'line-color':'#3f3f46','line-opacity':0.45,'line-width':1}},below);
+  for(const feature of regions.features){
+    const {id}=feature.properties,bulletin=byRegion.get(id);
+    if(!bulletin)continue;
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.dataset.region=id;
+    path.setAttribute('d',regionPath(feature.geometry.coordinates));
+    path.setAttribute('vector-effect','non-scaling-stroke');
+    path.setAttribute('fill',stale(bulletin)?staleColor:dangerColors[bulletin.level]);
+    $('avalanche-areas').appendChild(path);
+  }
   avalancheItems=items;
   for(const item of items)item.marker.addTo(map);
   avalancheStatus.textContent=results.some(data=>!data)?'Za nekatere regije poročilo ni na voljo.':'';
@@ -399,13 +307,6 @@ async function loadAvalanche(request:number) {
   avalancheTimer=window.setTimeout(refreshAvalanche,Math.min(1800000,...expiries)+1000);
 }
 
-// The rated region under a map click, if any.
-function avalancheAt(point:{x:number;y:number}) {
-  if(!map.getLayer('avalanche-fill'))return null;
-  const id=map.queryRenderedFeatures([point.x,point.y],{layers:['avalanche-fill']})[0]?.properties?.id;
-  return id?avalancheRegions.get(id)??null:null;
-}
-for(const [event,cursor] of [['mouseenter','pointer'],['mouseleave','']] as const)map.on(event,'avalanche-fill',()=>{map.getCanvas().style.cursor=cursor;});
 const observations:Item[]=[];
 
 const actions=new WeakMap<Marker,(marker:Marker,isExtra?:boolean)=>void>();
@@ -528,7 +429,7 @@ function showContent(next:'wind'|'card') {
 
 const list=$('list'),header=document.querySelector('header')!;
 function freeArea() {
-  const {clientWidth:width,clientHeight:height}=map.getContainer();
+  const {clientWidth:width,clientHeight:height}=map.root;
   return wide.matches
     ?{left:list.offsetWidth,right:width-(page.dataset.drawer?panel.offsetWidth:0),top:header.offsetHeight,bottom:height}
     :{left:0,right:width,top:header.offsetHeight,bottom:height};
@@ -538,10 +439,10 @@ function placePanel() {
   setPanel(true);
   showCompanions();
 }
-function navigate(at:LngLatLike) {
+function navigate(at:Position) {
   const {left,right,top,bottom}=freeArea();
-  const {clientWidth:width,clientHeight:height}=map.getContainer();
-  map.easeTo({center:at,zoom:Math.max(map.getZoom(),11),offset:[(left+right-width)/2,(top+bottom-height)/2]});
+  const {clientWidth:width,clientHeight:height}=map.root;
+  map.easeTo({center:at,zoom:Math.max(view.zoom,11),offset:[(left+right-width)/2,(top+bottom-height)/2]});
 }
 // What is open (station or card) is closed, but the panel stays: something else opens in it next.
 function clearOpen() {
@@ -571,7 +472,7 @@ function closePanel(returnFocus=false) {
   clearOpen();
   setPanel(false);
   if(station)window.history.replaceState(null,'',location.pathname+location.search);
-  if(returnFocus)(row?listItems.querySelector<HTMLElement>(`[data-id="${CSS.escape(row)}"]`):station?markers.get(station)?.getElement():marker&&markerButton(marker))?.focus({preventScroll:true});
+  if(returnFocus)(row?listItems.querySelector<HTMLElement>(`[data-id="${CSS.escape(row)}"]`):station?markers.get(station)?.element:marker&&markerButton(marker))?.focus({preventScroll:true});
 }
 // ---- Phone sheet ----
 // From the map it opens at peek height, from the list at full height (it has no peek there: half a sheet over the
@@ -606,12 +507,12 @@ bar.addEventListener('touchend',event=>{
 $('site-close').addEventListener('click',event=>closePanel(event.detail===0));
 // Clicking or tapping empty map closes the panel (not a marker; drags are not clicks).
 // A click on a rated avalanche region opens that region instead.
-map.on('click',event=>{
-  if((event.originalEvent.target as Element).closest('.maplibregl-marker'))return;
-  const region=page.dataset.drawer?null:avalancheAt(event.point);
+map.root.addEventListener('click',event=>{
+  if($<HTMLDialogElement>('area-dialog').open||(event.target as Element).closest('.map-marker'))return;
+  const region=page.dataset.drawer?null:avalancheRegions.get((event.target as SVGElement).dataset.region??'');
   if(region)markerButton(region).click();else closePanel();
 });
-addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('#site-menu:popover-open'))closePanel(true);});
+addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('#site-menu:popover-open, #area-dialog[open]'))closePanel(true);});
 // Reading under the pointer: the sample whose x position on the graph is nearest.
 function sampleAt(clientX:number):number {
   const chart=document.querySelector<SVGSVGElement>('#site-charts svg[data-chart]');
@@ -645,7 +546,7 @@ addEventListener('resize',()=>{if(selected)renderHistory();});
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
 let mode:'map'|'list'=page.dataset.mode==='list'?'list':'map';
-type ListRow=Row&{id:string;marker:Marker;current:boolean;at:LngLatLike;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windLine?:string};
+type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windLine?:string};
 let locations:ListRow[]=[];
 function syncLocations(){
   const now=Date.now();
@@ -655,11 +556,11 @@ function syncLocations(){
       <svg viewBox="-18 -18 36 36" width="19" height="19" class="overflow-visible shrink-0" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>
       <b>${speed(s.avg)}</b>${s.gust===null?'':`<span class="font-normal">/ ${speed(s.gust)}</span>`}
       </span>`;
-    return {id:s.id,windLine,arso:s.source==='arso',marker,current:selected?.id===s.id,at:marker.getLngLat(),extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
+    return {id:s.id,windLine,arso:s.source==='arso',marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
       icon:`<svg viewBox="-18 -18 36 36" width="26" height="26" class="overflow-visible" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`,
       value:`${speed(s.avg)}<span class="font-normal text-zinc-500">${s.gust===null?'':' / '+speed(s.gust)} m/s</span>`};
   });
-  const point=(marker:Marker)=>marker.getLngLat().toArray().join(',');
+  const point=(marker:Marker)=>marker.at.join(',');
   const winds=locations.slice();
   const sites=new Map(locations.map(row=>[point(row.marker),row]));
   // Process snow before cameras even when the camera feed loads first.
@@ -669,21 +570,21 @@ function syncLocations(){
     const region=row.group==='Nevarnost plazov';
     let site=region?undefined:sites.get(key);
     if(!site&&!region){
-      const at=marker.getLngLat();
+      const at=marker.at;
       if(row.group==='Snežna odeja'){
         // Keep ARSO snow matches limited to coordinate rounding.
-        site=winds.find(s=>s.arso&&s.title===row.title&&s.marker.getLngLat().toArray().every((n,i)=>Math.abs(n-at.toArray()[i])<=0.00005001));
+        site=winds.find(s=>s.arso&&s.title===row.title&&s.marker.at.every((n,i)=>Math.abs(n-at[i])<=0.00005001));
       }else{
         // Camera names and coordinates vary across providers.
         let nearestMeters=100;
         for(const station of locations){
           if(!station.windLine&&station.group!=='Snežna odeja')continue;
-          const meters=at.distanceTo(station.marker.getLngLat());
-          if(meters<=nearestMeters){site=station;nearestMeters=meters;}
+          const distance=meters(at,station.marker.at);
+          if(distance<=nearestMeters){site=station;nearestMeters=distance;}
         }
       }
     }
-    marker.getElement().hidden=!!site;
+    marker.element.hidden=!!site;
     if(site){
       site.extras.push(item);
       site.icon+=row.icon;
@@ -691,13 +592,13 @@ function syncLocations(){
       if(row.value)site.value+=(site.value?'<br>':'')+row.value;
       site.sub+=' · '+row.sub;
     }else{
-      const entry={...row,primary:row,marker,id:'sensor-'+i,current:marker===openMarker,at:marker.getLngLat(),extras:[]};
+      const entry={...row,primary:row,marker,id:'sensor-'+i,current:marker===openMarker,at:marker.at,extras:[]};
       locations.push(entry);
       if(!region)sites.set(key,entry);
     }
   }
   for(const row of locations){
-    const el=row.marker.getElement();
+    const el=row.marker.element;
     el.querySelector('[data-extra]')?.remove();
     el.querySelector('[data-station-card]')?.remove();
     const sensors=row.extras.map(item=>item.row);
@@ -705,7 +606,7 @@ function syncLocations(){
     const snow=sensors.find(sensor=>sensor.group==='Snežna odeja');
     const camera=sensors.some(sensor=>sensor.group!=='Snežna odeja'&&sensor.group!=='Nevarnost plazov');
     const mixed=Number(!!row.windLine)+Number(!!snow)+Number(camera)>1;
-    if(map.getZoom()>=10&&mixed){
+    if(view.zoom>=10&&mixed){
       const card=document.createElement('span');
       card.dataset.stationCard='';
       card.setAttribute('aria-hidden','true');
@@ -735,10 +636,10 @@ function layoutMarkers(){
     boxes.push({x,y,w,h});return true;
   }
   const pending:{label:HTMLElement;x:number;y:number;own:number;icon:HTMLElement;extra:HTMLElement|null}[]=[];
-  const compact=map.getZoom()<9;
+  const compact=view.zoom<9;
   const priority=(row:ListRow)=>row.marker===openMarker||row.id===selected?.id?6:row.group==='Nevarnost plazov'?5:row.extras.length?4:markers.has(row.id)?(row.fade?2:3):row.fade?0:1;
   const symbols=[...locations].sort((a,b)=>priority(b)-priority(a)).map(row=>{
-    const el=row.marker.getElement(),small=labels.get(row.id)?.getElement();
+    const el=row.marker.element,small=labels.get(row.id)?.element;
     if(small)small.hidden=true;
     const label=el.querySelector<HTMLElement>('[data-station-card]')??small;
     if(label)label.hidden=true;
@@ -778,13 +679,32 @@ function layoutMarkers(){
       if(extra)extra.style.opacity='0';
     }
   });
+  avoidStations(boxes);
 }
 map.on('zoomend',renderMarkers);
 map.on('moveend',layoutMarkers);
 const sort=$<HTMLSelectElement>('sort');
 sort.addEventListener('change',renderList);
-function inView(at:LngLatLike) {
-  const {x,y}=map.project(at),left=0,right=map.getContainer().clientWidth,top=header.offsetHeight,bottom=map.getContainer().clientHeight;
+let selection:Bounds|null=null;
+const updateArea=areaSelection(map,
+  bounds=>locations.filter(row=>bounds.contains(row.at)).length,
+  bounds=>{
+    closePanel();
+    showSearch(false);
+    selection=bounds;
+    mode='list';
+    showMode();
+    list.scrollTop=0;
+    $('area-clear').focus({preventScroll:true});
+  });
+$('area-clear').addEventListener('click',()=>{
+  selection=null;
+  renderList();
+  sort.focus({preventScroll:true});
+});
+function inView(at:Position) {
+  if(selection)return selection.contains(at);
+  const {x,y}=map.project(at),left=0,right=map.root.clientWidth,top=header.offsetHeight,bottom=map.root.clientHeight;
   return x>=left&&x<=right&&y>=top&&y<=bottom;
 }
 function listTypeOrder(row:ListRow){
@@ -800,7 +720,9 @@ function renderList() {
     if(key==='wind'||key==='snow')order=(b[key]??-1)-(a[key]??-1);
     return order||a.title.localeCompare(b.title,'sl');
   });
-  $('count').textContent='Na karti · '+all.length;
+  updateArea();
+  $('area-clear').hidden=!selection;
+  $('count').textContent=(selection?'Izbor · ':'Na karti · ')+all.length;
   const content=all.map(row=>{row.current=row.id===selected?.id||row.marker===openMarker;return `<li><button type="button" data-id="${escape(row.id)}" aria-current="${row.current}" class="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 aria-[current=true]:bg-brand/10">
       <span class="flex shrink-0 items-center ${row.fade?'opacity-50':''}">${row.icon}</span>
       <span class="min-w-0 flex-1"><span class="block truncate font-medium">${escape(row.title)}</span><span class="block truncate text-xs text-zinc-500">${escape(row.sub)}</span></span>
@@ -821,9 +743,13 @@ function openRow(id:string){
   if(markers.has(id))openSite(id);else markerButton(row.marker).click();
   navigate(row.at);
 }
-const showMode=()=>{page.dataset.mode=mode;};
+const showMode=()=>{
+  page.dataset.mode=mode;
+  if(mode==='map')selection=null;
+  renderList();
+};
 $('mode-toggle').addEventListener('click',()=>{mode=mode==='list'?'map':'list';showMode();});
-showMode();renderList();
+showMode();
 map.on('moveend',renderList);
 
 // ---- Site search ----

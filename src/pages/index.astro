@@ -1,6 +1,5 @@
 ---
 export const prerender=true;
-import 'maplibre-gl/dist/maplibre-gl.css';
 import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 // Logos via ?url: fingerprinted files in /_astro/, so browsers cache them for a year.
@@ -19,9 +18,6 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     <script type="application/ld+json" set:html={JSON.stringify(website)} />
     <link rel="preload" href="/api/source?key=stations" as="fetch" crossorigin fetchpriority="high" />
     <link rel="preload" href="/relief.webp" as="image" />
-    <link rel="preconnect" href="https://tiles.maptoolkit.org" crossorigin />
-    <link rel="preconnect" href="https://fonts.maptoolkit.org" crossorigin />
-    <link rel="preconnect" href="https://icons.maptoolkit.org" crossorigin />
   </Fragment>
   <!-- Header bar with the logo. Its search button opens the search box below it (data-search on #map-page): full
        width on phones, under the button on desktop. -->
@@ -37,10 +33,22 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     <canvas id="relief" class="h-full w-full"></canvas>
     <div id="early-wind" class="absolute inset-0"></div>
   </div>
-  <a id="relief-credit" href="/relief.txt" target="_blank" rel="noopener" class="absolute bottom-1 left-1 z-10 rounded bg-white/80 px-1 text-[10px] text-zinc-600">Relief · Mapzen</a>
-  <div class="pointer-events-none absolute inset-0 z-0"><div id="map" class="pointer-events-auto empty:pointer-events-none h-full w-full [&_.maplibregl-canvas-container]:isolate [&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! md:[&_:is(.maplibregl-ctrl-top-left,.maplibregl-ctrl-top-right)]:top-14! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:right-[var(--drawer,0px)]! [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:transition-[right] [&_:is(.maplibregl-ctrl-top-right,.maplibregl-ctrl-bottom-right)]:duration-300 [&_.maplibregl-ctrl-top-left]:left-[var(--list,0px)]! max-md:[&_.maplibregl-ctrl-bottom-right]:bottom-[52px]! [&_.maplibregl-ctrl-group_button]:size-11! [&_.maplibregl-ctrl-group]:rounded-xl! [&_.maplibregl-ctrl-zoom-in_.maplibregl-ctrl-icon]:bg-[length:36px]! [&_.maplibregl-ctrl-zoom-out_.maplibregl-ctrl-icon]:bg-[length:36px]!" role="application" aria-label="Zemljevid postaj"></div></div>
+  <div id="map" role="application" aria-label="Zemljevid postaj" tabindex="0" class="pointer-events-none absolute inset-0 isolate z-0 touch-none overflow-hidden select-none data-ready:pointer-events-auto">
+    <svg id="geography" class="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path id="geo-road" vector-effect="non-scaling-stroke" stroke="#fffdf3" stroke-width="2" opacity=".92" />
+      <path id="geo-river" vector-effect="non-scaling-stroke" stroke="#65add0" stroke-width="1.25" />
+      <path id="geo-lake" vector-effect="non-scaling-stroke" fill="#9ad1e8" stroke="#65add0" stroke-width="1" />
+      <path id="geo-border" vector-effect="non-scaling-stroke" stroke="#735979" stroke-dasharray="6 4" stroke-width="1.6" />
+      <g id="avalanche-areas" fill-rule="evenodd" stroke="#3f3f46" stroke-opacity=".5" fill-opacity=".18" class="pointer-events-auto cursor-pointer"></g>
+    </svg>
+    <div id="place-labels" class="pointer-events-none absolute inset-0" aria-hidden="true"></div>
+  </div>
+  <div class="absolute top-14 right-0 z-10 rounded-bl bg-white/80 px-1 text-[10px] text-zinc-600 md:right-[var(--drawer,0px)]">
+    <a href="/relief.txt" target="_blank" rel="noopener">Relief · Mapzen</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+  </div>
   <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
     <div class="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-3 text-sm"><strong id="count"></strong><select id="sort" aria-label="Razvrsti" class="min-h-11 text-brand"><option value="type">Po vrsti</option><option value="name">Po imenu</option><option value="wind">Najmočnejši veter</option><option value="snow">Največ snega</option></select></div>
+    <button id="area-clear" hidden class="mx-3 my-2 min-h-10 cursor-pointer rounded-full bg-brand/10 px-4 font-medium text-brand-dark hover:bg-brand/20">Počisti izbor ×</button>
     <ul id="list-items"></ul>
   </aside>
   <!-- Search box with its results below; on desktop over the drawer. -->
@@ -51,16 +59,39 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     </div>
     <ul id="search-results" role="listbox" aria-label="Zadetki" hidden class="max-h-[50dvh] overflow-y-auto rounded-xl bg-white py-1 shadow-md md:max-h-80"></ul>
   </div>
-  <div class="absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
+  <div class="group-has-[dialog[open]]:invisible absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
     <p id="avalanche-status" role="status" class="mx-auto w-fit rounded bg-white/95 px-2 py-1 text-xs text-zinc-800 empty:hidden"></p>
     <p id="saved-status" role="status" class="mx-auto w-fit rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950 empty:hidden"></p>
     <p id="map-status" role="status" class="mx-auto w-fit rounded bg-white/90 px-2 py-1 text-xs text-zinc-600 empty:hidden">Nalaganje…</p>
     <button id="mode-toggle" type="button" class="mx-auto flex min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark">
-      <span class="contents group-data-[mode=list]:hidden"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Seznam</span>
-      <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
-    </button>
+        <span class="contents group-data-[mode=list]:hidden"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Seznam</span>
+        <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
+      </button>
   </div>
-  <div class="absolute top-24 left-[calc(var(--list,0px)+10px)] z-[590] rounded-xl bg-white/95 text-xs shadow-sm">
+  <button id="area-start" type="button" hidden aria-label="Izberi območje" title="Izberi območje" class="absolute right-2.5 bottom-2.5 z-[625] md:right-[calc(var(--drawer,0px)+10px)] md:bottom-4 md:transition-[right] md:duration-300 group-has-[dialog[open]]:invisible grid size-11 cursor-pointer place-items-center rounded-full bg-white text-brand shadow-lg ring-1 ring-black/10 hover:bg-zinc-50 group-data-[mode=list]:hidden">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+    </button>
+  <dialog id="area-dialog" aria-label="Izberi območje" class="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none touch-none overflow-hidden bg-transparent select-none backdrop:bg-transparent">
+    <div id="area-frame" class="absolute cursor-move rounded-sm border-2 border-white shadow-[0_0_0_100vmax_rgb(9_24_19/0.55)] ring-1 ring-black/20">
+      <button type="button" data-handle="move" aria-label="Premakni izbor" class="absolute inset-0 size-full cursor-move"></button>
+      {[
+        ['nw','Zgoraj levo','-top-6 -left-6 cursor-nwse-resize'],
+        ['ne','Zgoraj desno','-top-6 -right-6 cursor-nesw-resize'],
+        ['sw','Spodaj levo','-bottom-6 -left-6 cursor-nesw-resize'],
+        ['se','Spodaj desno','-bottom-6 -right-6 cursor-nwse-resize']
+      ].map(([corner,label,position])=>(
+        <button type="button" data-handle={corner} aria-label={label} class:list={['absolute grid size-12 place-items-center',position]}>
+          <span class="size-5 rounded-full border-[3px] border-white bg-brand shadow-md"></span>
+        </button>
+      ))}
+    </div>
+    <div class="absolute inset-x-0 top-0 grid h-14 place-items-center bg-brand-dark px-2 text-center text-sm font-medium text-white shadow-md">Premakni okvir ali povleci vogale</div>
+    <div class="absolute inset-x-0 bottom-4 mx-auto flex w-fit gap-2">
+      <button type="button" id="area-cancel" class="min-h-11 cursor-pointer rounded-full bg-white px-5 font-semibold text-brand-dark shadow-lg">Prekliči</button>
+      <button type="button" id="area-apply" aria-live="polite" class="min-h-11 min-w-36 cursor-pointer rounded-full bg-brand px-5 font-semibold text-white shadow-lg ring-1 ring-white/40 disabled:cursor-default disabled:bg-zinc-600"></button>
+    </div>
+  </dialog>
+  <div class="group-has-[dialog[open]]:invisible absolute top-24 left-[calc(var(--list,0px)+10px)] z-[590] rounded-xl bg-white/95 text-xs shadow-sm">
     <label class="flex min-h-10 cursor-pointer items-center gap-2 px-3 font-semibold text-brand-dark">
       <input id="avalanche-toggle" type="checkbox" aria-label="Nevarnost plazov" autocomplete="off" class="size-4 cursor-pointer accent-brand" />
       Plazovi

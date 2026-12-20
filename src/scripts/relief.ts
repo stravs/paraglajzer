@@ -2,7 +2,7 @@ import { $,read } from './weather';
 
 // The two local relief images cover the same rectangle in Web Mercator,
 // from tile (271.5,179.5) to (280.5,185.5) at zoom 9.
-type Center=[number,number];
+export type Position=[number,number];
 const towns:[string,number,number][]=[
   ['Ljubljana',14.505,46.057],['Maribor',15.646,46.555],['Kranj',14.355,46.239],
   ['Bled',14.114,46.369],['Tržič',14.309,46.363],['Radovljica',14.174,46.344],
@@ -15,28 +15,34 @@ const towns:[string,number,number][]=[
   ['Celovec',14.31,46.62],['Beljak',13.85,46.61],['Trst',13.77,45.65],['Reka',14.44,45.33]
 ];
 const mercatorY=(lat:number)=>(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2;
-export const savedView=read<{center:Center;zoom:number}|null>('mapView',null);
-export const hasSavedView=Array.isArray(savedView?.center)&&savedView.center.length===2&&
+const savedView=read<{center:Position;zoom:number}|null>('mapView',null);
+const hasSavedView=Array.isArray(savedView?.center)&&savedView.center.length===2&&
   savedView.center.every(Number.isFinite)&&Number.isFinite(savedView.zoom);
 
 const canvas=$<HTMLCanvasElement>('relief');
-const context=canvas.getContext('2d')!;
+export const context=canvas.getContext('2d')!;
 const image=$<HTMLImageElement>('terrain');
-let center:Center,zoom:number;
-
-export function project(lon:number,lat:number){
-  const scale=512*2**zoom;
-  return {x:innerWidth/2+(lon-center[0])/360*scale,y:innerHeight/2+(mercatorY(lat)-mercatorY(center[1]))*scale};
+export const view={center:[14.255,46.39] as Position,zoom:10};
+export function world(lon:number,lat:number):Position{
+  return [(lon+180)/360*512-271.5,mercatorY(lat)*512-179.5];
 }
-export function drawRelief(at:Center,level:number){
-  center=at;zoom=level;
+export function unproject(x:number,y:number,origin=world(...view.center),zoom=view.zoom):Position{
+  const u=origin[0]+(x-innerWidth/2)/2**zoom;
+  const v=origin[1]+(y-innerHeight/2)/2**zoom;
+  return [(u+271.5)/512*360-180,Math.atan(Math.sinh(Math.PI*(1-(v+179.5)/256)))*180/Math.PI];
+}
+export function project(lon:number,lat:number){
+  const [x,y]=world(lon,lat),[cx,cy]=world(...view.center),unit=2**view.zoom;
+  return {x:innerWidth/2+(x-cx)*unit,y:innerHeight/2+(y-cy)*unit};
+}
+export function drawRelief(at:Position,level:number){
+  view.center=at;view.zoom=level;
   const w=innerWidth,h=innerHeight;
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   context.clearRect(0,0,w,h);
-  const unit=2**level;
-  const x=w/2+(271.5-(at[0]+180)/360*512)*unit;
-  const y=h/2+(179.5-mercatorY(at[1])*512)*unit;
-  if(image.naturalWidth)context.drawImage(image,x,y,9*unit,6*unit);
+  const unit=2**level,[cx,cy]=world(...at);
+  if(image.naturalWidth)context.drawImage(image,w/2-cx*unit,h/2-cy*unit,9*unit,6*unit);
+  if(canvas.dataset.labels)return;
   context.font='500 12px system-ui';context.textAlign='center';
   context.lineWidth=3;context.strokeStyle='rgba(255,255,255,0.9)';context.fillStyle='#414b46';
   const labels:{x:number;y:number}[]=[];
@@ -47,9 +53,9 @@ export function drawRelief(at:Center,level:number){
     context.strokeText(name,p.x,p.y);context.fillText(name,p.x,p.y);
   }
 }
-image.onload=()=>drawRelief(center,zoom);
+image.onload=()=>drawRelief(view.center,view.zoom);
 export function firstView(){
-  if(hasSavedView)return drawRelief(savedView!.center,savedView!.zoom);
+  if(hasSavedView&&savedView!.zoom>=5&&savedView!.zoom<=14)return drawRelief(savedView!.center,savedView!.zoom);
   const phone=innerWidth<768;
   const span=phone?0.17:3.22;
   const level=Math.log2(Math.max(100,Math.min(innerWidth-120,(innerHeight-(phone?230:150))*(phone?1.16:1.52)))*360/span/512);

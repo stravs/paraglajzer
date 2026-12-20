@@ -17,6 +17,7 @@ const forecast = page === 'Napoved za jadralce';
     </button>
     <div id="site-menu" popover="auto" class="fixed inset-auto top-14 right-3 mt-1 rounded-xl bg-white p-1 text-zinc-900 shadow-lg ring-1 ring-black/10 sm:right-5">
       <a href="/napoved/" aria-current={forecast ? 'page' : undefined} class="flex min-h-11 items-center rounded-lg px-4 font-medium hover:bg-zinc-100 aria-[current=page]:bg-brand/10 aria-[current=page]:text-brand-dark">Napoved za jadralce</a>
+      {page==='Zemljevid' && <button id="save-map" type="button" hidden class="min-h-11 w-full cursor-pointer rounded-lg px-4 text-left font-medium hover:bg-zinc-100 disabled:cursor-default disabled:text-zinc-500" aria-live="polite">Shrani zemljevid · 4 MB</button>}
     </div>
   </nav>
 </header>
