@@ -10,6 +10,7 @@ test('wind and list work while the map engine is unavailable',async({page})=>{
   await expect(page.locator('#early-wind button').first()).toBeVisible({timeout:20000});
   await expect(page.locator('#terrain')).toHaveJSProperty('complete',true);
   await expect(page.locator('#map[data-ready]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Znova naloži zemljevid/})).toBeVisible();
   await page.locator('#mode-toggle').click();
   await expect(page.locator('#list-items')).toContainText('Sv. Peter');
   await expect(page.locator('#list-items')).toContainText('m/s');
@@ -49,4 +50,17 @@ test('saved terrain works outside the initial view without HTTP cache',async({pa
   await expect(page.locator('#map[data-ready]')).toBeVisible();
   await expect(page.locator('#place-labels span').first()).toBeVisible();
   await expect.poll(()=>loaded.length).toBeGreaterThan(0);
+});
+
+test('data saver keeps the matching interactive map on an offline reload',async({page,context})=>{
+  await page.addInitScript(()=>Object.defineProperty(navigator,'connection',{value:{saveData:true}}));
+  await page.goto(base);
+  await expect(page.locator('#map[data-ready]')).toBeVisible();
+  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  const session=await context.newCDPSession(page);
+  await session.send('Network.clearBrowserCache');
+  await context.setOffline(true);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(page.locator('#map[data-ready]')).toBeVisible();
+  await expect(page.locator('#area-start')).toBeVisible();
 });

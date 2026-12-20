@@ -3,8 +3,13 @@
 const prefix='agregator-map-';
 const cacheName=prefix+VERSION;
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(CORE.map(path=>
-    new Request(path,{cache:path.startsWith('/_astro/')?'force-cache':'no-cache'})))));
+  event.waitUntil((async()=>{
+    const cache=await caches.open(cacheName);
+    await cache.addAll(CORE.map(path=>
+      new Request(path,{cache:path.startsWith('/_astro/')?'force-cache':'no-cache'})));
+    // A previous page may reference a removed script. Let a reload use this complete build.
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{

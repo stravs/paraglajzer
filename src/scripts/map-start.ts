@@ -97,7 +97,16 @@ void import('./map').then(()=>{
   if(import.meta.env.PROD&&'serviceWorker' in navigator&&navigator.onLine&&!connection?.saveData&&!connection?.effectiveType?.includes('2g')){
     void navigator.serviceWorker.ready.then(registration=>registration.active?.postMessage('prepare'));
   }
-}).catch(()=>{
-  $('map-status').textContent='Poenostavljen zemljevid · veter';
-  addEventListener('online',()=>location.reload(),{once:true});
+}).catch(error=>{
+  console.error('Map startup failed',error);
+  const retry=document.createElement('button');
+  retry.type='button';
+  retry.className='mx-auto min-h-11 rounded-lg bg-white px-3 text-sm font-medium text-brand shadow';
+  retry.textContent='Samo veter · Znova naloži zemljevid';
+  const reload=()=>location.reload();
+  retry.onclick=reload;
+  $('map-status').insertAdjacentElement('beforebegin',retry);
+  if($('map-status').textContent==='Nalaganje…')$('map-status').textContent='';
+  addEventListener('online',reload,{once:true});
+  navigator.serviceWorker?.addEventListener('controllerchange',reload,{once:true});
 });

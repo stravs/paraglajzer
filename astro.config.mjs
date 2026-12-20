@@ -37,7 +37,11 @@ const preloadScriptImports = {
         Array.from(home.matchAll(/(?:src|href)="(\/_astro\/[^"]+\.js)"/g), match => match[1]))];
       const extra = ['/geography.json', '/places.json', '/webcams.json', '/relief-detail.webp', '/avalanche-regions.json'];
       for await (const file of glob('_astro/*.{js,mjs}', {cwd:root})) {
-        if (!core.includes('/'+file) && !/^_astro\/(napoved|vetr)\./.test(file)) extra.unshift('/'+file);
+        // The interactive map is loaded dynamically, but must survive the next deployment
+        // even on connections that skip optional downloads.
+        if (core.includes('/'+file) || /^_astro\/(napoved|vetr)\./.test(file)) continue;
+        if (/^_astro\/map\./.test(file)) core.push('/'+file);
+        else extra.unshift('/'+file);
       }
       const hash = createHash('sha256').update(home).update(extra.join(','));
       for (const file of [...core,...extra]) {
