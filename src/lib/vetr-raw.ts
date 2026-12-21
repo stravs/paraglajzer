@@ -9,7 +9,7 @@ export interface VetrRaw {
   // Degrees the wind comes from, averaged with each reading weighted by its speed.
   direction: number | null;
 }
-export function parseVetrRaw(body: string): VetrRaw {
+function rawWindows(body:string){
   const data = JSON.parse(body);
   if (!Array.isArray(data?.winds) || !Array.isArray(data?.dirs)) throw new Error('Raw wind data missing');
   const speeds = new Map<number, number>();
@@ -18,17 +18,30 @@ export function parseVetrRaw(body: string): VetrRaw {
     if (Number.isFinite(time) && typeof value === 'number' && Number.isFinite(value) && value >= 0) speeds.set(time, value);
   }
   if (!speeds.size) throw new Error('Empty raw wind data');
-  const to = Math.max(...speeds.keys()), from = to - 600000;
-  const window = [...speeds].filter(([time]) => time > from).map(([, value]) => value);
-  let x = 0, y = 0;
-  for (const row of data.dirs) {
-    const time = Date.parse(row?.timestamp), speed = speeds.get(time);
-    if (!(time > from) || speed === undefined || typeof row?.value !== 'number') continue;
-    x += speed * Math.cos(row.value * Math.PI / 180); y += speed * Math.sin(row.value * Math.PI / 180);
+  const end=Math.max(...speeds.keys());
+  const windows=new Map<number,{values:number[];x:number;y:number}>();
+  const bucket=(time:number)=>end-Math.floor((end-time)/600000)*600000;
+  for(const [time,speed] of speeds){
+    const to=bucket(time),window=windows.get(to)??{values:[] as number[],x:0,y:0};
+    window.values.push(speed);
+    windows.set(to,window);
   }
-  return {
-    from: new Date(from).toISOString(), to: new Date(to).toISOString(), samples: window.length,
-    avg: window.reduce((sum, value) => sum + value, 0) / window.length, gust: Math.max(...window),
-    direction: Math.hypot(x, y) > 0 ? Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360) % 360 : null,
-  };
+  for(const row of data.dirs){
+    const time=Date.parse(row?.timestamp),speed=speeds.get(time);
+    if(speed===undefined||!Number.isFinite(row?.value))continue;
+    const window=windows.get(bucket(time))!;
+    window.x+=speed*Math.cos(row.value*Math.PI/180);
+    window.y+=speed*Math.sin(row.value*Math.PI/180);
+  }
+  return [...windows].sort(([a],[b])=>a-b).map(([to,{values:window,x,y}]):VetrRaw=>({
+    from:new Date(to-600000).toISOString(),to:new Date(to).toISOString(),samples:window.length,
+    avg:window.reduce((sum,value)=>sum+value,0)/window.length,gust:Math.max(...window),
+    direction:Math.hypot(x,y)>0?Math.round((Math.atan2(y,x)*180/Math.PI+360)%360)%360:null,
+  }));
+}
+export function parseVetrRaw(body:string):VetrRaw{
+  return rawWindows(body).at(-1)!;
+}
+export function parseVetrRawHistory(body:string){
+  return rawWindows(body).map(({to:timestamp,avg,gust,direction})=>({timestamp,avg,gust,direction}));
 }

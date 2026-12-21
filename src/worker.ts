@@ -4,6 +4,7 @@ import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, typ
 import { regionalCharts, type JadralciRun } from './lib/jadralci';
 import { snowArchive, snowObservations, type TemperatureRanges, snowDates, recordSnow, type SnowDepths, type SnowLog, type SnowClimate } from './lib/snow-history';
 import { loiblArchive, loiblName, loiblObservations, type LoiblReport } from './lib/loibl';
+import { parseVetrRawHistory } from './lib/vetr-raw';
 import { addReadings, fakeTrail, type Trail } from './lib/trail';
 
 // Set by astro.config.mjs from FAKE_DATA=1 (dev only): the map's history is made up from the current readings.
@@ -133,7 +134,12 @@ export class SourceCache extends DurableObject<Env> {
       const known=manifest?.data && regionalCharts(manifest.data as JadralciRun,region).some(chart=>chart.key===key);
       if (!known) return new Response('Load the current Jadralci run first', {status:404});
     }
-    const entry = await this.cached(key, source, force);
+    let entry = await this.cached(key, source, force);
+    // Some vetr pages return only tomorrow's midnight. Use observed 10-minute
+    // windows from the same instrument when its published graph is future-dated.
+    if(key.startsWith('history:vetr:')&&Array.isArray(entry.data)&&Date.parse(entry.data.at(-1)?.timestamp)>Date.now()+300000){
+      entry=await this.cached('raw-'+key,{url:source.url+'/data/wind_all.json?duration=4',interval:600,parse:parseVetrRawHistory});
+    }
     if (source.image) {
       if (!(entry.data instanceof ArrayBuffer)) return new Response('Image unavailable', {status:503,headers:{'Cache-Control':'no-store'}});
       return new Response(entry.data, {headers:{

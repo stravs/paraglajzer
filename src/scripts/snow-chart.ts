@@ -1,10 +1,16 @@
 import { snowDates,snowDay,type SnowDepths,type TemperatureRanges } from '../lib/snow-history';
-import type { SnowStation } from '../lib/sources';
+import type { Reading,SnowStation } from '../lib/sources';
 import { read,save,source,type Snapshot } from './weather';
 
 const shortDate=(day:string)=>day.slice(8)+'. '+day.slice(5,7)+'.';
 
 export const celsius=(value:number)=>value.toFixed(1).replace('.',',')+' °C';
+
+export function temperatureValue(reading?:Reading){
+  return `<span class="inline-flex items-center gap-1 whitespace-nowrap font-semibold tabular-nums" data-current-temp>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-orange-600"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v9"/><circle cx="12" cy="18" r="1" fill="currentColor"/></svg>
+    <span class="sr-only">Temperatura </span>${reading?celsius(reading.value):'—'}</span>`;
+}
 
 function temperatureLines(values:TemperatureRanges[string][]){
   const samples=values.flatMap(day=>[day.min,day.max]).filter((t):t is number=>Number.isFinite(t));

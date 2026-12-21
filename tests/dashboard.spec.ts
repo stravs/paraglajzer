@@ -272,7 +272,7 @@ test('Zemljevid: Kredarica hides empty ARSO cameras while keeping snow and Alpej
   await expect(page.locator('#site-name')).toHaveText('Kredarica');
   await expect(page.locator('#companions [data-webcam]')).toHaveCount(0);
   await expect(page.locator('#companions')).toContainText('Triglavski dom na Kredarici');
-  await expect(page.locator('#site-card summary')).toContainText('100 cm');
+  await expect(page.locator('#site-card [data-snow-summary]')).toContainText('100 cm');
   await expect(box).toHaveCount(0);
 });
 test('Zemljevid: Alpejadran cameras link to the original page without loading media',async({page})=>{
@@ -361,12 +361,10 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await kredarica.dispatchEvent('click');
   const panel=page.locator('#site');
   await expect(panel.locator('#site-name')).toHaveText('Kredarica');
-  const summary=panel.locator('#site-card summary');
+  const summary=panel.locator('#site-card [data-snow-summary]');
   await expect(summary).toContainText(/120 cm.*\+15 cm\/24 h.*-2,3 °C/s);
-  await summary.click();
   await expect(panel.locator('[data-temp-time]')).toBeVisible();
   await expect(panel.locator('[data-temp-time]')).toContainText('Temperatura');
-  await summary.click();
   await expect(panel.locator('[data-temperature]')).toContainText('0 °C');
   await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
   const chart=panel.getByRole('slider',{name:'Višina snežne odeje po dnevih'});
@@ -645,7 +643,7 @@ test('Zemljevid: dragging moves terrain and stations together without redrawing 
   expect(end.y).toBeCloseTo(moving.y);
 });
 
-test('Zemljevid: group within 1 km, switch readings and separate on zoom',async({page})=>{
+test('Zemljevid: group within 1 km, scroll through readings and separate on zoom',async({page})=>{
   const now=Date.now(),at=new Date(now).toISOString();
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[15.18,45.55],zoom:11})));
@@ -659,7 +657,9 @@ test('Zemljevid: group within 1 km, switch readings and separate on zoom',async(
   await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([
     {name:'Sedlo',elevation:1700,location:[45.5589,15.18],depth:{at,value:66},newSnow:null},
   ])}));
-  const camera=(name:string,lon:number)=>({name,location:[45.55,lon],region:'Test',images:[],page:'/'});
+  const camera=(name:string,lon:number)=>({name,location:[45.55,lon],region:'Test',images:[{source:'webcam:test',url:'test',title:name}],page:'/'});
+  await page.route('**/api/source?key=webcam*',route=>route.fulfill({json:{data:{test:{url:base+'/icon-192.png',at}},nextCheck:now+60000}}));
+  await page.route('**/api/source?key=history*',route=>route.fulfill({json:snapshot([{timestamp:at,avg:3,gust:5,direction:0}])}));
   await page.route('**/webcams.json',route=>route.fulfill({json:[
     camera('Vzhod',15.186),camera('Zahod',15.174),camera('Zunaj',15.193),
   ]}));
@@ -676,14 +676,14 @@ test('Zemljevid: group within 1 km, switch readings and separate on zoom',async(
   await expect(page.locator('[data-dot]')).toHaveCount(0);
   await expect(page.locator('.map-marker[title^="Jug"]')).toBeHidden();
   await card.click();
-  const group=page.locator('#nearby');
-  await expect(group.locator('button')).toHaveCount(5);
-  await expect(group).not.toContainText('Zunaj');
-  await group.getByText('Sedlo · 1700 m').click();
-  await expect(page.locator('#site-name')).toHaveText('Sedlo');
-  await expect(page.locator('#site-card')).toContainText('66 cm');
-  await group.getByText('Zahod').click();
-  await expect(page.locator('#site-name')).toHaveText('Zahod');
+  await expect(page.locator('#nearby')).toHaveCount(0);
+  await expect(page.locator('#site-snow')).toContainText('Sedlo');
+  await expect(page.locator('#site-snow')).toContainText('66 cm');
+  await expect(page.locator('#wind-graphs [data-chart]')).toHaveCount(2);
+  await expect(page.locator('#wind-graphs')).toContainText('Jug');
+  await expect(page.locator('#companions img')).toHaveCount(2);
+  await expect(page.locator('#companions')).toContainText('Zahod');
+  await expect(page.locator('#companions')).not.toContainText('Zunaj');
   await page.locator('#site-close').click();
   await page.locator('#mode-toggle').click();
   for(const name of ['Greben','Jug','Sedlo','Zahod','Vzhod','Zunaj'])await expect(page.locator('#list-items')).toContainText(name);
@@ -748,8 +748,8 @@ test('Zemljevid: Kredarica shows snow, wind and both camera sources in one panel
   await expect(panel.locator('#site-snow [data-snow-history]')).toContainText('195 cm');
   await expect(panel.locator('#site-snow [data-snow-history] + [data-snow-meta]')).toContainText('ARSO · sneg');
   await expect(panel.locator('[data-current-temp]:visible')).toHaveCount(1);
-  await expect(panel.locator('#site-snow summary')).toContainText('-12,3 °C');
-  const tops=await panel.locator('#site-snow summary > span').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
+  await expect(panel.locator('#site-snow [data-snow-summary]')).toContainText('-12,3 °C');
+  const tops=await panel.locator('#site-snow [data-snow-summary] > span').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
   expect(Math.max(...tops)-Math.min(...tops)).toBeLessThan(4);
   await expect(panel.locator('#site-reading')).toContainText('m/s');
   await expect(panel.locator('#companions img')).toHaveCount(1);
@@ -805,4 +805,39 @@ test('Zemljevid: Vogel loads Snežko first on demand, flags old frames and keeps
   await expect(camera).toBeHidden();
   await expect(credit).toBeHidden();
   await expect(page.locator('#companions [data-webcam] img')).toBeVisible();
+});
+
+test('Zemljevid: Vogar keeps separate wind readings and temperatures on both graphs at high zoom',async({page})=>{
+  const now=Date.now(),at=new Date(now).toISOString();
+  await page.setViewportSize({width:360,height:800});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.8754,46.2946],zoom:14})));
+  const station={name:'Vogar - Bohinj',id:'vetr-vogar',source:'vetr',location:[46.294683,13.875363],region:'Gorenjska',
+    avg:2,gust:5,direction:'S',interval:10,observedAt:at,url:'/',note:'',temperature:{value:2.3,at}};
+  const sky={...station,name:'Vogar',id:'skytech-vogar',source:'skytech',location:[46.2946,13.8754],temperature:{value:-1.5,at}};
+  const snapshot=(data:unknown)=>({data,checkedAt:now,fetchedAt:now,nextCheck:now+600000,error:null});
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+600000,sources:{
+    vetr:snapshot([station]),skytech:snapshot([sky]),arso:snapshot([]),luftar:snapshot([]),
+  }}}));
+  await page.route('**/api/source?key=rose*',route=>route.fulfill({json:snapshot(null)}));
+  await page.route('**/api/source?key=history*',route=>{
+    const avg=route.request().url().includes('vetr')?2:4;
+    return route.fulfill({json:snapshot([0,1].map(i=>({timestamp:new Date(now-(1-i)*600000).toISOString(),avg:i+avg,gust:8,direction:90})))});
+  });
+  await page.goto(base);
+  await page.locator('.map-marker[title^="Vogar - Bohinj · veter"]').dispatchEvent('click');
+  const graphs=page.locator('#wind-graphs');
+  await expect(graphs.locator('svg[data-chart]')).toHaveCount(2);
+  await expect(graphs.locator('output').first()).toContainText('2,3 °C');
+  await expect(graphs.locator('output').last()).toContainText('-1,5 °C');
+  const second=await graphs.locator('output').last().textContent();
+  await graphs.locator('#site-charts').press('Home');
+  await expect(graphs.locator('output').first()).toContainText('2.0 m/s');
+  await expect(graphs.locator('output').last()).toHaveText(second!);
+  await expect(page.locator('#site-thanks [data-source=vetr]')).toBeVisible();
+  await expect(page.locator('#site-thanks [data-source=skytech]')).toBeVisible();
+  await page.locator('#site-close').click();
+  await page.locator('#mode-toggle').click();
+  await page.locator('#list-items [data-id=skytech-vogar]').click();
+  await expect(graphs.locator('svg[data-chart]')).toHaveCount(2);
+  await expect(graphs.locator('output').first()).toContainText('-1,5 °C');
 });

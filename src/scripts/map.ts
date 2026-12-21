@@ -1,18 +1,16 @@
-import { snowChart,celsius } from './snow-chart';
+import { snowChart,temperatureValue } from './snow-chart';
 import { areaSelection } from './area-selection';
 import { TerrainMap,Marker,meters,type Position,type Bounds } from './terrain-map';
 import { regionPath,avoidStations } from './terrain';
 import { view } from './relief';
 import type { Station,SnowStation,Reading,WebcamFrame,Avalanche,AvalancheBulletin } from '../lib/sources';
-import type { WindSample } from '../lib/history';
+import { windPanel } from './wind-panel';
 import { degrees,speed,arrowShape } from './wind';
 import { windFeed,refreshWind } from './wind-feed';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
-import { $,escape,date,freshness,imageSource,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
-import { windCharts,sampleReading,windColor } from './wind-charts';
-import { windRose } from './rose';
+import { $,escape,date,freshness,imageSource,read,save,source,sourceLabel,startPolling } from './weather';
+import { windColor } from './wind-charts';
 import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
-import type { WindRose } from '../lib/rose';
 
 const map=new TerrainMap();
 map.root.dataset.ready='';
@@ -168,7 +166,7 @@ async function loadCameras() {
     const marker=overlayMarker(cam.location,`${markerClass} text-brand hover:text-brand-dark`,icon,name,(marker,target)=>{
       const url=`https://alpejadran.si/cam/${encodeURIComponent(cam.slug)}`,note=cam.approximate?' · približna lokacija':'';
       openCard(marker,cam.name,`${elevation} · Vir: Alpejadran${note}`,
-        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,'alpejadran',target);
+        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-2 inline-block text-sm font-medium text-brand underline underline-offset-2">Poglej spletno kamero</a>`,'alpejadran',target);
     });
 
     return {row:{station:cam.station,elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
@@ -229,21 +227,9 @@ const snowBars=[
   {key:'newSnow',title:'Novi sneg',unit:'cm'},
   {key:'depth',title:'Snežna odeja',unit:'cm'},
 ] as const;
-function temperatureValue(reading?:Reading){
-  return `<span class="inline-flex items-center gap-1 whitespace-nowrap font-semibold tabular-nums" data-current-temp>
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-orange-600"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v9"/><circle cx="12" cy="18" r="1" fill="currentColor"/></svg>
-    <span class="sr-only">Temperatura </span>${reading?celsius(reading.value):'—'}</span>`;
-}
 function setTemperature(row:HTMLElement,reading?:Reading){
   row.querySelector('[data-temp-value]')!.innerHTML=temperatureValue(reading);
-  row.querySelector('[data-temp-time]')!.textContent=reading?'Temperatura · '+date(reading.at):'';
-}
-function renderWindTemperature(){
-  const target=$('wind-temperature');
-  const shared=$('site-snow').querySelector<HTMLElement>('[data-shared-temp]');
-  const reading=selected?.temperature;
-  if(shared&&reading)setTemperature(shared,reading);
-  target.innerHTML=reading&&!shared?`<div class="flex items-center gap-2 text-base">${temperatureValue(reading)}<span class="text-xs text-zinc-500">${date(reading.at)}</span></div>`:'';
+  row.querySelector('[data-temp-time]')!.textContent=reading?' · Temperatura '+date(reading.at):'';
 }
 async function snowItems() {
   const latest=await source<SnowStation[]>('snow').catch(()=>null);
@@ -265,27 +251,25 @@ async function snowItems() {
     const row={elevation:station.elevation,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
     return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,target)=>{
-      const shared=target&&selected?.name===station.name&&!geo;
-      const times=snowBars.flatMap(({key,title})=>station[key]?[`<div>${title} · ${date(station[key].at)}</div>`]:[]).join('');
-      const summary=`<details data-snow-summary ${shared?'data-shared-temp':''} class="group/readings border-b border-zinc-100">
-        <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-1 whitespace-nowrap text-sm font-semibold tabular-nums min-[375px]:text-base [&::-webkit-details-marker]:hidden">
+      const shared=target&&selected?.name===station.name&&!geo?selected:undefined;
+      const summary=`<div data-snow-summary class="flex min-h-11 items-center justify-between gap-1 border-b border-zinc-100 whitespace-nowrap text-sm font-semibold tabular-nums min-[375px]:text-base">
           <span class="inline-flex items-center gap-1"><span class="sr-only">Snežna odeja </span>${flake}${amount(d,'cm')}</span>
           <span class="text-sky-700"><span class="sr-only">Novi sneg </span>${n?'+'+amount(n,'cm'):'—'}</span>
-          <span class="flex items-center gap-1"><span class="flex" data-temp-value></span><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" class="text-zinc-500 group-open/readings:rotate-180"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        </summary>
-        <div class="space-y-0.5 pb-2 text-xs tabular-nums text-zinc-500">${times}<div data-temp-time></div></div>
-      </details>`;
+          <span class="flex" data-temp-value></span>
+        </div>`;
+      const newTime=n&&n.at!==at?' · Novi sneg '+date(n.at):'';
       const provider=geo?'<a href="https://data.hub.geosphere.at/dataset/klima-v2-10min" target="_blank" rel="noopener noreferrer" class="underline">GeoSphere Austria</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" class="underline">CC BY 4.0</a>':arsoLink('https://vreme.arso.gov.si/sneg/tabela');
       const card=openCard(marker,station.name,'',
         `${summary}
         <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>
-        <p data-snow-meta class="text-xs text-zinc-500">${provider} · sneg${altitude(station)} · ${row.sub}</p>`,geo?'geosphere':'arso',target);
-      const temperature=shared?selected?.temperature:station.temperature;
-      const readings=card.querySelector<HTMLElement>('[data-snow-summary]')!;
+        <p data-snow-meta class="text-xs text-zinc-500">${provider} · sneg${altitude(station)} · ${row.sub}${newTime}<span data-temp-time></span></p>`,geo?'geosphere':'arso',target);
+      const temperature=shared?.temperature??station.temperature;
+      const readings=card.querySelector<HTMLElement>('[data-snow-summary]')!.parentElement!;
+      if(shared)readings.dataset.sharedTemp=shared.id;
       setTemperature(readings,temperature);
       if(!geo&&!temperature){
         void source<Record<string,Reading>>('temperatures').then(({data})=>{
-          if(shared&&selected?.temperature)return;
+          if(!readings.isConnected||shared&&selected?.temperature)return;
           setTemperature(readings,data?.[station.location.map(n=>n.toFixed(4)).join(',')]);
         }).catch(()=>{/* Keep the placeholder when the temperature feed is unavailable. */});
       }
@@ -415,85 +399,42 @@ const wide=matchMedia('(min-width: 768px)');
 
 
 // ---- Site panel ----
-let history:Snapshot<WindSample[]>|null=null;
-let historyRequest=0,historyLoading=false,historyError='',selectedTime:string|null=null;
-function renderWindDetails() {
-  if(!selected)return;
-  const {stale,label}=freshness(selected);
-  $('site-name').textContent=selected.name;
-  $('wind-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)}${altitude(selected)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`;
-  renderWindTemperature();
-}
-// The panel shows the last 4 hours of readings (before the newest one).
-function recent():WindSample[] {
-  const all=history?.data||[],newest=Date.parse(all.at(-1)?.timestamp??'');
-  return all.filter(sample=>Date.parse(sample.timestamp)>=newest-4*3600000);
-}
-// While the history loads, placeholders the size of the reading (two lines) and the graph with its legend
-// (220 px) keep the panel at its final height, with a spinning arrow as the loading sign.
-const readingPlaceholder='<span class="block py-1"><span class="block h-4 w-64 max-w-full animate-pulse rounded bg-zinc-100"></span></span>'.repeat(2);
-const chartsPlaceholder=`<div class="flex h-[220px] items-center justify-center gap-2 text-sm text-zinc-500"><svg viewBox="-18 -18 36 36" width="28" height="28" class="animate-spin overflow-visible motion-reduce:animate-none" aria-hidden="true">${arrowShape(0,'#a1a1aa')}</svg>Nalaganje…</div>`;
-function renderHistory() {
-  const samples=recent();
-  const latest=samples.at(-1);
-  // Same limit as the marker (freshness): ARSO 60 min, faster sources less.
-  const stale=selected&&latest&&freshness({...selected,observedAt:latest.timestamp}).stale;
-  const status=$('site-history-status');
-  status.textContent=historyError||(stale?'Zastarele meritve':!samples.length&&!historyLoading?'Ni meritev.':'');
-  status.className=`mb-2 text-xs empty:hidden ${historyError||stale?'text-amber-700':'text-zinc-500'}`;
-  if(!samples.length){
-    const loading=historyLoading&&!historyError;
-    $('site-reading').innerHTML=loading?readingPlaceholder:'';$('site-charts').innerHTML=loading?chartsPlaceholder:'';
-    return;
+let windPanels:ReturnType<typeof windPanel>[]=[];
+function renderWindDetails(){
+  const shared=$('site-snow').querySelector<HTMLElement>('[data-shared-temp]');
+  for(const graph of windPanels){
+    const station=stations.find(s=>s.id===graph.id);
+    if(!station)continue;
+    const hideTemp=shared?.dataset.sharedTemp===station.id;
+    if(hideTemp&&station.temperature)setTemperature(shared!,station.temperature);
+    graph.update(station,hideTemp);
   }
-  const found=selectedTime?samples.findIndex(sample=>sample.timestamp===selectedTime):-1;
-  const index=found<0?samples.length-1:found;
-  $('site-reading').innerHTML=sampleReading(samples[index]);
-  $('site-charts').innerHTML=windCharts(samples,index,$('site-charts').clientWidth||400);
 }
-async function loadHistory() {
-  if(!selected)return;
-  const request=++historyRequest;
-  const [kind,...rest]=selected.id.split('-');
-  historyLoading=!history?.data;historyError='';renderHistory();
-  try {
-    // The station listing can hold a newer reading than the graph (they are checked on their own schedules):
-    // then ask for the graph now, once per listing update.
-    const listing=await source<Station[]>(kind),newest=history?.data?.at(-1)?.timestamp;
-    const behind=!!history&&!!listing.fetchedAt&&history.checkedAt<listing.fetchedAt&&Date.parse(selected?.observedAt??'')>Date.parse(newest??'');
-    const result=await source<WindSample[]>(`history:${kind}:${rest.join('-')}`,behind);
-    if(request!==historyRequest)return;
-    history=result;
-    historyError=result.error?(result.data?.length?'Napaka vira · zadnje shranjene meritve.':'Zgodovina ni na voljo.'):'';
-  } catch {
-    if(request!==historyRequest)return;
-    historyError=history?.data?'Vir ni dosegljiv · zadnje shranjene meritve.':'Zgodovina ni na voljo.';
+function showWinds(members:ListRow[]){
+  const feeds=members.flatMap(row=>{
+    const station=stations.find(s=>s.id===row.id);
+    return station?[station]:[];
+  });
+  const changed=feeds.length!==windPanels.length||feeds.some((s,i)=>s.id!==windPanels[i]?.id);
+  if(changed){
+    $('wind-graphs').replaceChildren();
+    $('wind-roses').replaceChildren();
+    windPanels=feeds.map((station,i)=>windPanel(station,i,feeds.length>1));
   }
-  historyLoading=false;renderHistory();
+  $('site-wind').hidden=!feeds.length;
+  renderWindDetails();
+  if(changed)for(const graph of windPanels)void graph.refresh();
 }
-
-// vetr.si stations also show a wind rose of the last hour; others hide it. Kept while a reload fails.
-let roseRequest=0;
-async function loadRose() {
-  const request=++roseRequest,station=selected;
-  if(station?.source!=='vetr'){$('site-rose').hidden=true;return;}
-  try {
-    const result=await source<WindRose>(`rose:vetr:${station.id.slice(5)}`);
-    if(request!==roseRequest)return;
-    if(result.data){$('site-rose').innerHTML=windRose(result.data,station.roseImage);$('site-rose').hidden=false;}
-  } catch {/* The rose is extra; the graph shows the wind. */}
-}
+addEventListener('resize',()=>{for(const graph of windPanels)graph.render();});
 function openSite(id:string) {
   const station=stations.find(s=>s.id===id);
   if(!station)return;
-  if(selected?.id!==id){history=null;selectedTime=null;$('site-rose').hidden=true;}
   clearOpen();
   selected=station;
-  $('site-wind').dataset.provider=station.source;
+  $('site-name').textContent=station.name;
   showContent('wind');
-  renderWindDetails();renderMarkers();
+  renderMarkers();
   placePanel();
-  void loadHistory();void loadRose();
   const slug=slugs().get(id);
   if(slug)window.history.replaceState(null,'',`#${slug}`);
   // Focus the panel itself (no highlighted button); Tab then reaches the close button.
@@ -541,7 +482,10 @@ function navigate(at:Position) {
 function clearOpen() {
   clearTimeout(vogelTimer);
   panel.querySelector('[data-provider=vogel]')?.remove();
-  if(selected){selected=null;++historyRequest;renderMarkers();}
+  windPanels=[];
+  $('wind-graphs').replaceChildren();
+  $('wind-roses').replaceChildren();
+  if(selected){selected=null;renderMarkers();}
   ring(openMarker,false);openMarker=null;renderList();
 }
 // Open/close with a slide (up on phones, from the right on desktop) and fade. data-drawer moves the map controls.
@@ -614,35 +558,6 @@ map.root.addEventListener('click',event=>{
   if(region)markerButton(region).click();else closePanel();
 });
 addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelector('#site-menu:popover-open, #area-dialog[open]'))closePanel(true);});
-// Reading under the pointer: the sample whose x position on the graph is nearest.
-function sampleAt(clientX:number):number {
-  const chart=document.querySelector<SVGSVGElement>('#site-charts svg[data-chart]');
-  if(!chart?.dataset.xs)return -1;
-  const box=chart.getBoundingClientRect(),scale=chart.viewBox.baseVal.width/box.width;
-  const x=(clientX-box.left)*scale,xs=chart.dataset.xs.split(',').map(Number);
-  return xs.reduce((best,value,i)=>Math.abs(value-x)<Math.abs(xs[best]-x)?i:best,0);
-}
-function showSample(index:number) {
-  const sample=recent()[index];
-  if(!sample||sample.timestamp===selectedTime)return;
-  selectedTime=sample.timestamp;renderHistory();
-}
-// Mouse: hovering shows the reading there; leaving goes back to the latest. Touch: a tap or a sideways
-// slide shows it (the graph takes sideways drags, `touch-action: pan-y`; vertical swipes still scroll).
-$('site-charts').addEventListener('pointermove',event=>showSample(sampleAt(event.clientX)));
-$('site-charts').addEventListener('pointerleave',event=>{if(event.pointerType==='mouse'&&selectedTime!==null){selectedTime=null;renderHistory();}});
-$('site-charts').addEventListener('click',event=>showSample(sampleAt(event.clientX)));
-$('site-charts').addEventListener('keydown',event=>{
-  const samples=recent();
-  if(!samples.length)return;
-  const current=selectedTime?samples.findIndex(sample=>sample.timestamp===selectedTime):samples.length-1;
-  const next={ArrowLeft:current-1,ArrowRight:current+1,Home:0,End:samples.length-1}[event.key];
-  if(next===undefined)return;
-  event.preventDefault();
-  if(samples[next]){selectedTime=samples[next].timestamp;renderHistory();}
-});
-addEventListener('resize',()=>{if(selected)renderHistory();});
-
 // ---- List ----
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
@@ -672,29 +587,6 @@ function groupLocations(){
     groups.set(row,group);
   }
 }
-const nearby=document.createElement('div');
-nearby.className='flex flex-wrap gap-1 py-2 empty:hidden';
-nearby.id='nearby';
-$('companions').insertAdjacentElement('afterend',nearby);
-function showNearby(){
-  const current=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
-  const group=current&&groups.get(current);
-  // A station followed only by its displayed cameras needs no switching controls.
-  if(group&&mode==='map'&&group[0]===current&&group.slice(1).every(row=>!row.windArrow&&row.group!=='Snežna odeja')){
-    nearby.replaceChildren();
-    return;
-  }
-  const html=group?.map(row=>`<button type="button" data-id="${escape(row.id)}" aria-pressed="${row===current}"
-    class="flex min-h-10 items-center gap-1 rounded-lg bg-zinc-100 px-2 text-left text-xs font-medium aria-pressed:bg-brand/10 aria-pressed:text-brand-dark">
-    <span class="flex items-center [&_svg]:size-4">${row.icon}</span>${escape(row.title)}${altitude(row)}</button>`).join('')??'';
-  if(nearby.innerHTML!==html)nearby.innerHTML=html;
-}
-nearby.addEventListener('click',event=>{
-  const button=(event.target as Element).closest('button');
-  if(!button||button.getAttribute('aria-pressed')==='true')return;
-  const row=locations.find(r=>r.id===button.dataset.id);
-  if(row)openLocation(row);
-});
 function syncLocations(){
   const now=Date.now();
   locations=stations.filter(s=>markers.has(s.id)).map(s=>{
@@ -776,12 +668,10 @@ function syncLocations(){
   // A camera or snow marker can be opened before its station's other feeds arrive.
   const owner=openMarker&&locations.find(row=>row.extras.some(item=>item.marker===openMarker));
   if(owner){openLocation(owner);return;}
-  showNearby();
   layoutMarkers();renderList();
   if(document.activeElement===search)renderResults();
 }
 function showCompanions(){
-  showNearby();
   const site=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
   const snow=$('site-snow'),cameras=$('companions');
   snow.replaceChildren();
@@ -794,9 +684,12 @@ function showCompanions(){
     vogelCamera(cameraOnly?$('site-card'):cameras);
   }
   const items=new Map<Marker,Row>();
-  const group=groups.get(site);
-  // A combined map pin also represents nearby snow gauges and cameras.
-  const members=mode==='map'&&group?.[0]===site?group:[site];
+  // A map pin represents its whole group. Co-located wind instruments stay
+  // together even when zoom or list mode separates their markers.
+  const members=[site,...(groups.get(site)??[]).filter(row=>row!==site)];
+  if(site.windArrow)for(const row of locations){
+    if(row.windArrow&&!members.includes(row)&&meters(site.at,row.at)<=100)members.push(row);
+  }
   // The station's own cameras come before other cameras on the same pin.
   for(const item of site.extras)items.set(item.marker,item.row);
   for(const item of observations)if(item.row.station===site.title)items.set(item.marker,item.row);
@@ -808,7 +701,7 @@ function showCompanions(){
   for(const [marker,row] of items){
     actions.get(marker)?.(marker,row.group==='Snežna odeja'?snow:cameras);
   }
-  renderWindTemperature();
+  showWinds(members);
   showThanks();
 }
 // Reserve symbol space first, then fit labels around the surviving symbols.
@@ -1018,10 +911,10 @@ async function update() {
   renderMarkers();
   // A shared link opens its site after the first load (once all four listings are in).
   if(linkPending&&stations.length){linkPending=false;openLinked();}
-  if(selected) {
-    selected=stations.find(s=>s.id===selected!.id)??selected;
+  if(selected)selected=stations.find(s=>s.id===selected!.id)??selected;
+  if(windPanels.length){
     renderWindDetails();
-    await Promise.all([loadHistory(),loadRose()]);
+    await Promise.all(windPanels.map(graph=>graph.refresh()));
   }
 }
 renderMarkers();
