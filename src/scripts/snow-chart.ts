@@ -70,7 +70,7 @@ export async function snowChart(target:HTMLElement,{name,depth}:SnowStation){
     </div>`).join('');
   const bars=values.map(value=>{
     const height=value===undefined?'0':value===0?'2px':`max(3px, ${100*value/max}%)`;
-    return `<span class="relative flex h-full flex-1 items-end px-px data-active:after:absolute data-active:after:inset-x-px data-active:after:-bottom-1.5 data-active:after:h-0.5 data-active:after:rounded-full data-active:after:bg-zinc-800">
+    return `<span class="relative flex h-full flex-1 items-end px-px data-active:after:absolute data-active:after:inset-x-px data-active:after:-top-1.5 data-active:after:h-0.5 data-active:after:rounded-full data-active:after:bg-zinc-800">
       <span class="w-full rounded-t-[2px] bg-sky-600" style="height:${height}"></span></span>`;
   }).join('');
   target.innerHTML=`

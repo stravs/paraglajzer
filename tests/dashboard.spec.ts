@@ -254,7 +254,7 @@ test('Zemljevid: a combined wind and camera site loads images only when opened',
   await expect(page.locator('#layers')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
-test('Zemljevid: Kredarica keeps its snow and camera box without wind',async({page})=>{
+test('Zemljevid: Kredarica hides empty ARSO cameras while keeping snow and Alpejadran',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.8489,46.3788],zoom:12})));
   const now=Date.now();
@@ -262,6 +262,7 @@ test('Zemljevid: Kredarica keeps its snow and camera box without wind',async({pa
   for(const key of ['arso','snow']){
     await page.route('**/api/source?key='+key,route=>route.fulfill({json:{data:key==='snow'?[snow]:[],checkedAt:now,nextCheck:now+600000,error:null}}));
   }
+  await page.route('**/api/source?key=webcam*',route=>route.fulfill({json:{data:{},nextCheck:now+600000,error:null}}));
   await page.goto(base);
   const box=page.locator('.map-marker:has(button[title^="Kredarica ·"]) [data-station-card]');
   await expect(box).toBeVisible({timeout:30000});
@@ -269,7 +270,10 @@ test('Zemljevid: Kredarica keeps its snow and camera box without wind',async({pa
   await expect(box.locator('svg')).toHaveCount(2);
   await box.click();
   await expect(page.locator('#site-name')).toHaveText('Kredarica');
-  await expect(page.locator('#companions')).toContainText('spletna kamera');
+  await expect(page.locator('#companions [data-webcam]')).toHaveCount(0);
+  await expect(page.locator('#companions')).toContainText('Triglavski dom na Kredarici');
+  await expect(page.locator('#site-card summary')).toContainText('100 cm');
+  await expect(box).toHaveCount(0);
 });
 test('Zemljevid: Alpejadran cameras link to the original page without loading media',async({page})=>{
   await page.setViewportSize({width:390,height:844});
@@ -288,7 +292,7 @@ test('Zemljevid: Alpejadran cameras link to the original page without loading me
   const link=card.getByRole('link',{name:'Poglej spletno kamero',exact:true});
   await expect(card.locator('#site-name')).toHaveText('Triglavski dom na Kredarici');
   await expect(card.locator('#site-meta')).toHaveText('2515 m · Vir: Alpejadran');
-  // Under the button: Alpejadran's logo, linking to its home page.
+  // The provider logo links to Alpejadran's home page.
   await expect(card.locator('#site-thanks [data-source="alpejadran"]')).toBeVisible();
   await expect(card.locator('#site-thanks a:visible')).toHaveAttribute('href','https://alpejadran.si/');
   await expect(link).toHaveText('Poglej spletno kamero');
@@ -357,8 +361,12 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await kredarica.dispatchEvent('click');
   const panel=page.locator('#site');
   await expect(panel.locator('#site-name')).toHaveText('Kredarica');
-  await expect(panel.locator('#site-card tr')).toHaveCount(3);
-  await expect(panel.locator('#site-card tr').last()).toContainText('-2,3 °C');
+  const summary=panel.locator('#site-card summary');
+  await expect(summary).toContainText(/120 cm.*\+15 cm\/24 h.*-2,3 °C/s);
+  await summary.click();
+  await expect(panel.locator('[data-temp-time]')).toBeVisible();
+  await expect(panel.locator('[data-temp-time]')).toContainText('Temperatura');
+  await summary.click();
   await expect(panel.locator('[data-temperature]')).toContainText('0 °C');
   await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
   const chart=panel.getByRole('slider',{name:'Višina snežne odeje po dnevih'});
@@ -385,7 +393,8 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await expect(output).toContainText(' · 0 cm');
   await expect(panel.locator('[data-min]')).toHaveText('0,0 °C');
   await expect(panel.locator('[data-max]')).toHaveText('—');
-  await expect(panel.locator('#site-meta').getByRole('link',{name:'ARSO',exact:true})).toHaveAttribute('href','https://vreme.arso.gov.si/sneg/tabela');
+  await expect(panel.locator('#site-meta')).toBeEmpty();
+  await expect(panel.locator('[data-snow-history] + [data-snow-meta]').getByRole('link',{name:'ARSO',exact:true})).toHaveAttribute('href','https://vreme.arso.gov.si/sneg/tabela');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
 
@@ -520,16 +529,11 @@ test('Vetr.si page: password, then vetr.si values next to our own, per station',
   await page.screenshot({path:'test-results/vetr.png',fullPage:true});
   expect(errors).toEqual([]);
 });
-test('Zemljevid: a link with the site name opens it; the address follows the open site',async({page,context})=>{
-  await context.grantPermissions(['clipboard-read','clipboard-write']);
+test('Zemljevid: a link with the site name opens it; the address follows the open site',async({page})=>{
   await page.goto(`${base}/#sv-peter`);
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter',{timeout:45000});
   await expect(page).toHaveURL(`${base}/#sv-peter`);
-  // Desktop: the share button copies the link (browsers allow it on HTTPS or localhost only).
-  if(await page.evaluate(()=>isSecureContext)) {
-    await page.locator('#site-share').click();
-    expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(`${base}/#sv-peter`);
-  }
+  await expect(page.getByRole('button',{name:'Deli povezavo'})).toHaveCount(0);
   // Names without diacritics: Potoška gora is #potoska-gora.
   await page.goto(`${base}/#potoska-gora`);
   await expect(page.locator('#site-name')).toHaveText('Potoška gora',{timeout:45000});
@@ -706,4 +710,99 @@ test('Zemljevid: zoom buttons work on desktop and stay hidden on phones',async({
   await page.setViewportSize({width:390,height:844});
   await expect(page.locator('[data-zoom]:visible')).toHaveCount(0);
   await expect(page.locator('#area-start')).toBeVisible();
+});
+
+test('Zemljevid: Kredarica shows snow, wind and both camera sources in one panel',async({page})=>{
+  const now=Date.now(),at=new Date(now).toISOString();
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[13.8539,46.3794],zoom:13})));
+  const wind={id:'arso-KREDA-ICA_',name:'Kredarica',source:'arso',region:'Gorenjska',location:[46.3794,13.8539],
+    elevation:2514,temperature:{value:-12.3,at},avg:4,gust:7,direction:'S',observedAt:at,interval:10,note:'',url:'/'};
+  const snapshot=(data:unknown)=>({data,checkedAt:now,fetchedAt:now,nextCheck:now+600000,error:null});
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+600000,sources:{
+    arso:snapshot([wind]),vetr:snapshot([]),skytech:snapshot([]),luftar:snapshot([]),
+  }}}));
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([
+    {name:'Kredarica',location:[46.3788,13.8489],depth:{at,value:195},newSnow:null},
+  ])}));
+  await page.route('**/api/source?key=snow-history*',route=>route.fulfill({json:snapshot({})}));
+  await page.route('**/api/source?key=history*',route=>route.fulfill({json:snapshot([
+    {timestamp:at,avg:4,gust:7,direction:0},
+  ])}));
+  const cam=JSON.parse(readFileSync('public/webcams.json','utf8')).find((c:{name:string})=>c.name==='Kredarica');
+  await page.route('**/api/source?key=webcam*',route=>{
+    const key=new URL(route.request().url()).searchParams.get('key');
+    const index=cam.images.findIndex((img:{source:string})=>img.source===key);
+    const data=index===0||index===1?{[cam.images[index].url]:{url:base+(index?'/broken.jpg':'/icon-192.png'),at}}:{};
+    return route.fulfill({json:snapshot(data)});
+  });
+  await page.route('**/broken.jpg',route=>route.fulfill({status:404}));
+  await page.goto(base);
+  const marker=page.locator('.map-marker[title^="Kredarica · veter"] [data-station-card]');
+  await expect(marker).toContainText('195 cm');
+  await marker.click();
+  const panel=page.locator('#site');
+  await expect(panel.locator('#site-bar')).toHaveText('Kredarica');
+  expect((await panel.locator('#site-bar').boundingBox())!.height).toBeLessThanOrEqual(46);
+  await expect(panel.locator('#site-charts + #wind-meta')).toContainText('Gorenjska · 2514 m');
+  await expect(panel.locator('#site-snow [data-snow-history]')).toContainText('195 cm');
+  await expect(panel.locator('#site-snow [data-snow-history] + [data-snow-meta]')).toContainText('ARSO · sneg');
+  await expect(panel.locator('[data-current-temp]:visible')).toHaveCount(1);
+  await expect(panel.locator('#site-snow summary')).toContainText('-12,3 °C');
+  const tops=await panel.locator('#site-snow summary > span').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
+  expect(Math.max(...tops)-Math.min(...tops)).toBeLessThan(4);
+  await expect(panel.locator('#site-reading')).toContainText('m/s');
+  await expect(panel.locator('#companions img')).toHaveCount(1);
+  await expect(panel.locator('#companions')).toContainText('Triglavski dom na Kredarici');
+  const credits=panel.locator('#site-thanks');
+  await expect(credits.locator('a:visible')).toHaveCount(2);
+  await expect(credits.getByRole('link',{name:'ARSO meteo'})).toHaveAttribute('href','https://meteo.arso.gov.si/');
+  await expect(credits.getByRole('link',{name:'Alpejadran'})).toHaveAttribute('href','https://alpejadran.si/');
+  const cameras=(await panel.locator('#companions').boundingBox())!;
+  expect((await credits.boundingBox())!.y).toBeGreaterThanOrEqual(cameras.y+cameras.height);
+  await expect(panel.getByRole('heading',{name:/^(Sneg|Veter|Kamere)$/})).toHaveCount(0);
+  expect(await panel.locator('#site-snow, #site-wind, #companions').evaluateAll(nodes=>nodes.map(n=>n.id))).toEqual(['site-snow','site-wind','companions']);
+  await page.locator('#site-close').click();
+  await page.locator('#mode-toggle').click();
+  await page.locator('#list-items [data-id="arso-KREDA-ICA_"]').click();
+  await expect(panel.locator('#site-snow')).toContainText('195 cm');
+  await expect(panel.locator('#site-wind')).toBeVisible();
+  await expect(panel.locator('#companions img')).toHaveCount(1);
+});
+
+test('Zemljevid: Vogel loads Snežko first on demand, flags old frames and keeps ARSO on failure',async({page})=>{
+  const now=Date.now(),at=new Date(now).toISOString();
+  await page.clock.install({time:new Date(now)});
+  const snapshot=(data:unknown)=>({data,checkedAt:now,fetchedAt:now,nextCheck:now+3600000,error:null});
+  const snow={name:'Vogel',location:[46.2594,13.8396],depth:{at,value:32},newSnow:null};
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+3600000,sources:{
+    arso:snapshot([]),vetr:snapshot([]),skytech:snapshot([]),luftar:snapshot([]),
+  }}}));
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([snow])}));
+  await page.route('**/api/source?key=webcam*',route=>route.fulfill({json:snapshot({test:{url:base+'/icon-192.png',at}})}));
+  await page.route('**/webcams.json',route=>route.fulfill({json:[{...snow,region:'Test',page:'/',images:[{source:'webcam:test',url:'test',title:'Proti Z'}]}]}));
+  let requests=0;
+  await page.route('**/api/source?key=vogel-camera',route=>{
+    requests++;
+    if(requests===3)return route.fulfill({status:503});
+    return route.fulfill({path:'public/icon-192.png',headers:{'Last-Modified':new Date(requests===1?now:now-3600000).toUTCString()}});
+  });
+  await page.goto(base);
+  const marker=page.locator('button[title^="Vogel · snežna odeja"]');
+  await expect(marker).toBeAttached();
+  await expect(page.locator('button[title="Spletna kamera: Vogel"]')).toBeAttached();
+  expect(requests).toBe(0);
+  await marker.dispatchEvent('click');
+  const camera=page.locator('#companions [data-provider=vogel]');
+  const credit=page.locator('#site-thanks [data-source=vogel] a');
+  await expect(camera).toBeVisible();
+  await expect(camera).not.toContainText('Zastarelo');
+  await expect(page.locator('#companions img').first()).toHaveAttribute('alt','Vogel · Snežko Snežak');
+  await expect(credit).toHaveAttribute('href','https://vogel.si/kamere/');
+  await page.clock.fastForward(301000);
+  await expect(camera).toContainText('Zastarelo');
+  await page.clock.fastForward(301000);
+  await expect(camera).toBeHidden();
+  await expect(credit).toBeHidden();
+  await expect(page.locator('#companions [data-webcam] img')).toBeVisible();
 });

@@ -60,15 +60,15 @@ export async function source<T>(key:string,fresh=false):Promise<Snapshot<T>> {
   }
   return task as Promise<Snapshot<T>>;
 }
-interface CachedImage { url:string; stale:boolean; fetchedAt:number; expires:number; }
+interface CachedImage { url:string; stale:boolean; fetchedAt:number; modified:number; expires:number; }
 const images=new Map<string,CachedImage>();
 export async function imageSource(key:string):Promise<CachedImage> {
   const previous=images.get(key);
   if(previous && Date.now()<previous.expires) return previous;
   const response=await fetch(`/api/source?key=${encodeURIComponent(key)}`,{signal:AbortSignal.timeout(30000)});
   if(!response.ok || !response.headers.get('Content-Type')?.startsWith('image/')) throw new Error('Slika ni na voljo');
-  const interval=key==='sounding'?1800:86400;
-  const result={url:URL.createObjectURL(await response.blob()),stale:response.headers.get('X-Source-Stale')==='true',fetchedAt:Number(response.headers.get('X-Fetched-At')),expires:Date.now()+interval*1000};
+  const interval=key==='vogel-camera'?300:key==='sounding'?1800:86400;
+  const result={url:URL.createObjectURL(await response.blob()),modified:Date.parse(response.headers.get('Last-Modified')??''),stale:response.headers.get('X-Source-Stale')==='true',fetchedAt:Number(response.headers.get('X-Fetched-At')),expires:Date.now()+interval*1000};
   // Keep old URLs alive until navigation, in case they are still displayed.
   objectUrls.push(result.url);images.set(key,result);return result;
 }

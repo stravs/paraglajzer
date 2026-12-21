@@ -138,6 +138,7 @@ export class SourceCache extends DurableObject<Env> {
       if (!(entry.data instanceof ArrayBuffer)) return new Response('Image unavailable', {status:503,headers:{'Cache-Control':'no-store'}});
       return new Response(entry.data, {headers:{
         'Content-Type':entry.contentType || 'image/png', ...cacheUntil(entry.nextCheck),
+        ...(entry.modified?{'Last-Modified':entry.modified}:{}),
         'X-Fetched-At':String(entry.fetchedAt), 'X-Source-Stale':String(Boolean(entry.error)),
         'Access-Control-Expose-Headers':'X-Fetched-At, X-Source-Stale',
       }});

@@ -239,7 +239,9 @@ export interface WebcamFrame { url:string; at:string; }
 // Match each latest-image URL to its newest dated frame, keeping image and capture time together.
 export function parseWebcams(body:string):Record<string,WebcamFrame> {
   const data=JSON.parse(body),frames:Record<string,WebcamFrame>={};
-  for(const series of Object.values(data)) {
+  // An empty direction is a valid response. Clear any previously cached frame.
+  if(Array.isArray(data)&&!data.length)return frames;
+  for(const series of Array.isArray(data)?[data]:Object.values(data)) {
     if(!Array.isArray(series))continue;
     for(const frame of series) {
       const match=typeof frame?.path==='string' && frame.path.match(/^\/uploads\/probase\/www\/observ\/webcam\/([A-Z0-9_-]+)_dir\/siwc_\d{8}-\d{4}_\1_([a-z]+)\.jpg$/);
@@ -422,12 +424,14 @@ export function sourceFor(key: string, anchor?: string): Source | null {
   if (key === 'skytech') return { url:'https://skytech.si/skytechsys/data.php', interval:600, init:{method:'POST', body:'c=tabela', headers:{'Content-Type':'application/x-www-form-urlencoded'}}, stations:true, parse:parseSkytech };
   if (key === 'aviation') return { url:`${ARSO}/uploads/probase/www/aviation/fproduct/text/sl/aviation.txt`, interval:600, parse:body => body.replace(/\^/g,'Č').replace(/~/g,'č').replace(/\[/g,'Š').replace(/\{/g,'š').replace(/@/g,'Ž').replace(/`/g,'ž') };
   const webcam=key.match(/^webcam:(METEO-\d{1,6}_(?:n|ne|e|se|s|sw|w|nw))$/);
-  if (webcam) return { url:`${ARSO}/uploads/probase/www/observ/webcam/json/sl/webcam_${webcam[1]}_data.json`, interval:600, parse:body=>parseWebcams(`{"series":${body}}`) };
+  if (webcam) return { url:`${ARSO}/uploads/probase/www/observ/webcam/json/sl/webcam_${webcam[1]}_data.json`, interval:600, parse:parseWebcams };
   if (key === 'temperatures') return {url:`${ARSO}/uploads/probase/www/observ/surface/text/sl/observationAms_si_latest.xml`,interval:600,parse:parseTemperatures};
   if (key === 'snow') return { url:snowUrl, interval:1800, parse:parseSnow };
   if (key === 'avalanche') return { url:avalancheUrls.SI, interval:1800, parse:parseAvalanche };
   const avalanche = key.match(/^avalanche:(AT-02|AT-06|IT-36)$/);
   if (avalanche) return { url:avalancheUrls[avalanche[1] as keyof typeof avalancheUrls], interval:1800, parse:parseAvalanche };
+  // Vogel sets a seven-day cache lifetime on a changing JPEG. Share one URL per five minutes.
+  if (key === 'vogel-camera') return {url:`https://www.vogel.si/jvogelcam/slika5.jpg?t=${Math.floor(Date.now()/300000)}`,interval:300,image:true};
   if (key === 'sounding') return { url:`${ARSO}/uploads/probase/www/observ/upper/sigps_ljubljana-bezigrad_zoom.png`, interval:1800, image:true };
   const [type,id] = key.split(':');
   if (type==='thermal' && key===`thermal:${id}` && Object.hasOwn(thermalRegions,id)) return { url:`${ARSO}/uploads/probase/www/aviation/RSS/termika${id}.xml`, interval:600, parse:parseThermals };

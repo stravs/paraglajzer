@@ -2,7 +2,7 @@
 // Jamnik pins use the church and village as landmarks; the exact mounts aren't listed.
 // The Triglav view is filmed from Orožnova koča, so use the hut's coordinates and elevation.
 // Keep links to the original pages, not to the camera media.
-export const alpejadranCameras:{name:string;elevation:number;location:[number,number];slug:string;approximate?:true}[]=[
+export const alpejadranCameras:{name:string;elevation:number;location:[number,number];slug:string;station?:string;approximate?:true}[]=[
   {name:'Orlove glave - Vogel',elevation:1672,location:[46.249137,13.836814],slug:'Orlove-glave-Vogel-1672-m'},
   {name:'Sveti Gaudent na Osorščici',elevation:274,location:[44.695104,14.347941],slug:'Sveti-Gaudent-na-Osorščici-274-m'},
   {name:'Sv. Primož in Felicijan na Jamniku',elevation:831,location:[46.2751,14.2141],slug:'Sv-Primož-in-Felicijan-na-Jamniku-831-m',approximate:true},
@@ -24,7 +24,7 @@ export const alpejadranCameras:{name:string;elevation:number;location:[number,nu
   {name:'Krajinski park Logarska dolina',elevation:760,location:[46.399091,14.616619],slug:'Krajinski-park-Logarska-dolina-760-m'},
   {name:'Sv. Jakob nad Sv. Katarino',elevation:806,location:[46.097114,14.374492],slug:'Sv-Jakob-nad-Sv-Katarino-806-m'},
   {name:'Piran',elevation:16,location:[45.529464,13.568681],slug:'Piran-16-m'},
-  {name:'Triglavski dom na Kredarici',elevation:2515,location:[46.380077,13.846996],slug:'Triglavski-dom-na-Kredarici-2515-m'},
+  {name:'Triglavski dom na Kredarici',station:'Kredarica',elevation:2515,location:[46.380077,13.846996],slug:'Triglavski-dom-na-Kredarici-2515-m'},
   {name:'Kovinarska koča v Krmi',elevation:870,location:[46.40035,13.923687],slug:'Kovinarska-koča-v-Krmi-870-m'},
   {name:'Zasavska koča na Prehodavcih',elevation:2071,location:[46.358499,13.792293],slug:'Zasavska-koča-na-Prehodavcih-2071-m'},
   {name:'Blejska koča na Lipanci',elevation:1631,location:[46.375369,13.927752],slug:'Blejska-koča-na-Lipanci-1631-m'},

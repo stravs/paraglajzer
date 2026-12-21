@@ -8,6 +8,7 @@ import skytechGlare from '../assets/logos/skytech-glare.png?url';
 import kokLogo from '../assets/logos/kok.png?url';
 import arsoLogo from '../assets/logos/arso-meteo.svg?url';
 import luftarLogo from '../assets/logos/luftar.svg?url';
+import vogelLogo from '../assets/logos/vogel.png?url';
 import alpejadranLogo from '../assets/logos/alpejadran.png?url';
 const description='Zemljevid vetra v živo s postaj vetr.si, Skytech, ARSO in Luftar, s spletnimi kamerami in snegom v Sloveniji.';
 // What the site is, for search engines (schema.org).
@@ -113,71 +114,51 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
        setPanel in map.ts. The phone sheet has two heights (data-sheet, map.ts "Phone sheet"): peek (45 %, the map
        stays usable) and full (up to the header); its handle and top bar switch them. -->
   <aside id="site" tabindex="-1" aria-labelledby="site-name" data-sheet="peek" class="invisible opacity-0 max-md:translate-y-full md:translate-x-full transition-all duration-300 ease-out motion-reduce:transition-none outline-none absolute z-[1000] overflow-y-auto bg-white px-3 pb-6 max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[45%] max-md:data-[sheet=full]:h-[calc(100%-3.5rem)] max-md:data-[sheet=full]:max-h-none max-md:rounded-t-2xl max-md:shadow-[0_-4px_16px_rgb(0_0_0/0.15)] md:top-14 md:right-0 md:bottom-0 md:w-[560px] md:pb-4 md:shadow-[-4px_0_16px_rgb(0_0_0/0.15)]">
-    <div id="site-bar" class="sticky top-0 z-10 -mx-3 flex items-start justify-between gap-2 border-b border-zinc-200 bg-white px-3 pt-3 pb-2 max-md:touch-none max-md:pt-5">
-      <button id="site-handle" type="button" aria-controls="site" aria-expanded="false" aria-label="Razširi" class="absolute inset-x-0 top-0 grid h-5 place-items-center md:hidden"><span class="h-1 w-10 rounded-full bg-zinc-300"></span></button>
-      <div class="min-w-0">
-        <h2 id="site-name" class="text-lg leading-snug font-semibold break-words"></h2>
-        <p id="site-meta" class="text-xs text-zinc-500"></p>
-      </div>
-      <div class="flex shrink-0">
-      <!-- Share: the phone's share menu, or copy the link on desktop. -->
-      <button id="site-share" type="button" class="grid size-11 shrink-0 place-items-center rounded-full text-zinc-600 hover:bg-zinc-100 hover:text-black" aria-label="Deli povezavo" title="Deli povezavo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
-      <span id="site-share-status" role="status" class="sr-only"></span>
+    <div id="site-bar" class="sticky top-0 z-10 -mx-3 flex min-h-11 items-center justify-between gap-2 border-b border-zinc-200 bg-white pr-1 pl-3 max-md:touch-none">
+      <button id="site-handle" type="button" aria-controls="site" aria-expanded="false" aria-label="Razširi" class="absolute inset-x-12 top-0 grid h-4 place-items-center md:hidden"><span class="h-1 w-10 rounded-full bg-zinc-300"></span></button>
+      <h2 id="site-name" class="min-w-0 py-1 text-base leading-tight font-semibold break-words max-md:pt-3"></h2>
       <button id="site-close" type="button" class="grid size-11 shrink-0 place-items-center rounded-full text-zinc-600 hover:bg-zinc-100 hover:text-black" aria-label="Zapri"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      </div>
     </div>
     <!-- Webcam images or snow readings (map.ts, openCard). -->
+    <p id="site-meta" class="pt-2 text-xs text-zinc-500 empty:hidden"></p>
     <div id="site-card" hidden></div>
+    <div id="site-snow" class="border-b border-zinc-200 empty:hidden"></div>
     <div id="site-wind">
+    <div id="wind-temperature" class="pt-2 empty:hidden"></div>
     <section aria-label="Veter" class="pt-3">
       <p id="site-history-status" role="status" class="mb-2 text-xs text-zinc-500 empty:hidden"></p>
       <output id="site-reading" for="site-charts" class="mb-3 block text-base tabular-nums"></output>
       <!-- Hover (or tap) the graph to read a moment; ← → Home End when focused. -->
       <div id="site-charts" tabindex="0" aria-label="Zgodovina vetra; s puščicama izberete meritev" class="touch-pan-y rounded outline-none focus-visible:ring-2 focus-visible:ring-brand"></div>
+      <p id="wind-meta" class="mt-2 text-xs text-zinc-500"></p>
     </section>
     <!-- vetr.si stations: wind rose of the last hour; see loadRose in map.ts. -->
     <section id="site-rose" hidden aria-label="Vetrna roža" class="mt-4 border-t border-zinc-200 pt-3"></section>
     </div>
-    <!-- Thanks to the station's data source, in that source's own look; map.ts shows the block for the
-         selected station's source (data-source). -->
     <div id="companions"></div>
-    <section id="site-thanks" aria-label="Vir podatkov" class="mt-4 border-t border-zinc-200 pt-3">
-      <div data-source="skytech" hidden>
-        <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
-        <div class="grid grid-cols-2 gap-2">
-          <!-- skytech.si header: white wordmark on its blue sky gradient with clouds. -->
-          <a href="https://skytech.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center rounded bg-[image:var(--glare),linear-gradient(to_bottom,#0670C6,#088BF7_60%,#52AEFA)] bg-cover bg-no-repeat hover:brightness-110" style={`--glare:url(${skytechGlare})`}><img loading="lazy" fetchpriority="low" src={skytechLogo} alt="Skytech vremenske postaje" width="300" height="150" class="h-24 w-auto"></a>
-          <!-- KOK makes the Skytech stations and runs skytech.si ("Upravitelj spletne strani"); its banner from there. -->
-          <a href="https://www.kok.si/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center overflow-hidden rounded border border-zinc-200 bg-white hover:opacity-90"><img loading="lazy" fetchpriority="low" src={kokLogo} alt="KOK, proizvodnja elektronskih naprav" width="300" height="108" class="h-auto max-h-full w-full object-contain"></a>
-        </div>
-      </div>
+    <section id="site-thanks" hidden aria-label="Viri podatkov" class="flex flex-wrap items-center gap-1.5 border-t border-zinc-200 pt-3 mt-4 [&_a]:flex [&_a]:h-11 [&_a]:items-center [&_a]:justify-center [&_a]:overflow-hidden [&_a]:rounded-md [&_a:hover]:brightness-110">
       <div data-source="arso" hidden>
-        <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
-        <!-- As in the ARSO METEO header bar. -->
-        <a href="https://meteo.arso.gov.si/" target="_blank" rel="noopener" class="flex h-16 items-center justify-center rounded bg-[#509ab8] hover:bg-[#6eacc4]"><img loading="lazy" fetchpriority="low" src={arsoLogo} alt="ARSO meteo" class="h-6"></a>
+        <a href="https://meteo.arso.gov.si/" target="_blank" rel="noopener" class="w-28 bg-[#509ab8] px-2"><img loading="lazy" src={arsoLogo} alt="ARSO meteo" class="w-full"></a>
       </div>
-      <div data-source="vetr" hidden>
-        <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
-        <div class="grid grid-cols-2 gap-2">
-          <!-- vetr.si header: title and subtitle on its sky-to-indigo gradient. -->
-          <a href="https://vetr.si/" target="_blank" rel="noopener" class="flex h-24 flex-col items-center justify-center rounded bg-indigo-50 bg-linear-to-b from-sky-200/70 via-indigo-100/40 to-indigo-50 text-center hover:from-sky-200">
-            <span class="font-sans text-3xl font-bold text-sky-700">vetr.si</span>
-            <span class="text-[10px] font-medium tracking-[0.18em] text-sky-500 uppercase">Paragliding wind stations</span>
-          </a>
-          <!-- to-ni.dev navigation bar. -->
-          <a href="https://to-ni.dev/" target="_blank" rel="noopener" class="flex h-24 items-center justify-center rounded border border-slate-800 bg-slate-950 hover:bg-slate-900">
-            <span class="font-sans text-2xl font-bold text-cyan-400">to-ni.dev</span>
-          </a>
-        </div>
+      <div data-source="geosphere" hidden>
+        <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener" class="bg-sky-950 px-3 text-xs font-semibold text-white">GeoSphere Austria</a>
       </div>
-      <div data-source="alpejadran" hidden>
-        <h3 class="mb-2 text-xs text-zinc-500">Kamere od:</h3>
-        <!-- alpejadran.si: its lime-on-charcoal logo (the logo's own background colour). -->
-        <a href="https://alpejadran.si/" target="_blank" rel="noopener" class="flex h-24 items-center gap-3 rounded bg-[#353535] px-3 hover:brightness-125"><img loading="lazy" fetchpriority="low" src={alpejadranLogo} alt="" width="128" height="128" class="size-20"><span class="text-xl font-bold tracking-wide text-[#c8e000]">Alpejadran<span class="block text-[10px] font-medium tracking-[0.18em] text-white/70 uppercase">Panorama webcams</span></span></a>
+      <div data-source="skytech" hidden class="flex gap-1.5">
+        <a href="https://skytech.si/" target="_blank" rel="noopener" class="w-24 bg-[image:var(--glare),linear-gradient(to_bottom,#0670C6,#088BF7_60%,#52AEFA)] bg-cover bg-no-repeat" style={`--glare:url(${skytechGlare})`}><img loading="lazy" src={skytechLogo} alt="Skytech vremenske postaje" width="300" height="150" class="h-full w-auto"></a>
+        <a href="https://www.kok.si/" target="_blank" rel="noopener" class="w-24 border border-zinc-200 bg-white"><img loading="lazy" src={kokLogo} alt="KOK, proizvodnja elektronskih naprav" width="300" height="108" class="h-auto w-full"></a>
+      </div>
+      <div data-source="vetr" hidden class="flex gap-1.5">
+        <a href="https://vetr.si/" target="_blank" rel="noopener" class="w-24 bg-linear-to-b from-sky-200 to-indigo-50 text-xl font-bold text-sky-700">vetr.si</a>
+        <a href="https://to-ni.dev/" target="_blank" rel="noopener" class="w-24 bg-slate-950 text-base font-bold text-cyan-400">to-ni.dev</a>
       </div>
       <div data-source="luftar" hidden>
-        <h3 class="mb-2 text-xs text-zinc-500">Podatki od:</h3>
-        <a href="https://www.luftar.si/" target="_blank" rel="noopener" class="block overflow-hidden rounded hover:opacity-90"><img loading="lazy" fetchpriority="low" src={luftarLogo} alt="KJP Luftar" width="980" height="400" class="h-auto w-full"></a>
+        <a href="https://www.luftar.si/" target="_blank" rel="noopener"><img loading="lazy" src={luftarLogo} alt="KJP Luftar" width="980" height="400" class="h-full w-auto"></a>
+      </div>
+      <div data-source="vogel" hidden>
+        <a href="https://vogel.si/kamere/" target="_blank" rel="noopener" class="w-24 bg-[#073e70]"><img loading="lazy" src={vogelLogo} alt="Vogel Ski Center" width="160" height="85" class="h-9 w-auto"></a>
+      </div>
+      <div data-source="alpejadran" hidden>
+        <a href="https://alpejadran.si/" target="_blank" rel="noopener" class="gap-1 bg-[#353535] pr-3 pl-1.5 text-sm font-bold text-[#c8e000]"><img loading="lazy" src={alpejadranLogo} alt="" width="128" height="128" class="size-8">Alpejadran</a>
       </div>
     </section>
   </aside>

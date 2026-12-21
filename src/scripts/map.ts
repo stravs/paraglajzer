@@ -8,7 +8,7 @@ import type { WindSample } from '../lib/history';
 import { degrees,speed,arrowShape } from './wind';
 import { windFeed,refreshWind } from './wind-feed';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
-import { $,escape,date,freshness,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
+import { $,escape,date,freshness,imageSource,read,save,source,sourceLabel,startPolling,type Snapshot } from './weather';
 import { windCharts,sampleReading,windColor } from './wind-charts';
 import { windRose } from './rose';
 import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
@@ -82,7 +82,7 @@ const cameraPath='<path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1
 let openMarker:Marker|null=null;
 // A row in the station list (see "List"): group heading, title, a small line under it, an icon and a value on the
 // right (icon and value are HTML). Each extra layer's item is its marker with its row.
-interface Row {elevation?:number;group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
+interface Row {station?:string;elevation?:number;group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
 interface Item {marker:Marker;row:Row}
 // The open marker gets a green ring, like a selected station's label.
 const markerButton=(marker:Marker)=>marker.element.firstElementChild as HTMLButtonElement;
@@ -90,25 +90,27 @@ function ring(marker:Marker|null,on:boolean) {
   marker&&markerButton(marker).classList.toggle('ring-2',on);marker&&markerButton(marker).classList.toggle('ring-brand',on);
 }
 // A webcam or snow station in the panel: title, a small meta line (HTML) and a body (HTML).
-function openCard(marker:Marker,title:string,meta:string,body:string,thanks:'arso'|'alpejadran'|null='arso',isExtra=false) {
-  if(isExtra){
-    const companionTarget=$('companions');
-    companionTarget.insertAdjacentHTML('beforeend',`<section class="mt-4"><h3 class="font-semibold">${escape(title)}</h3><div class="text-xs text-zinc-500">${meta}</div>${body}</section>`);
-    return companionTarget.lastElementChild!;
+function openCard(marker:Marker,title:string,meta:string,body:string,thanks:'arso'|'alpejadran'|'geosphere'|null='arso',target?:HTMLElement) {
+  if(target){
+    const snow=target.id==='site-snow';
+    const heading=title===$('site-name').textContent?'':`<h3 class="font-semibold">${escape(title)}</h3>`;
+    target.insertAdjacentHTML('beforeend',`<section data-provider="${thanks??''}" class="${snow?'':'mt-4 border-t border-zinc-200 pt-3'}">${heading}<div class="text-xs text-zinc-500">${meta}</div>${body}</section>`);
+    return target.lastElementChild!;
   }
   clearOpen();
   openMarker=marker;ring(marker,true);
   $('site-name').textContent=title;$('site-meta').innerHTML=meta;
   $('site-card').innerHTML=body;
   showContent('card');
-  showThanks(thanks);renderList();
+  $('site-card').dataset.provider=thanks??'';
+  renderList();
   placePanel();
   panel.focus({preventScroll:true});
   return $('site-card');
 }
 // A marker whose look sits on a button inside it: the marker's own element is moved by the map (CSS
 // transform). Above the wind markers (z-index 1–6), below the card.
-function overlayMarker([lat,lon]:[number,number],className:string,html:string,name:string,onClick:(marker:Marker,isExtra?:boolean)=>void) {
+function overlayMarker([lat,lon]:[number,number],className:string,html:string,name:string,onClick:(marker:Marker,target?:HTMLElement)=>void) {
   const element=document.createElement('div');element.style.zIndex='7';
   element.innerHTML=`<button type="button" class="cursor-pointer bg-white/95 shadow-sm ring-1 ring-black/10 transition hover:scale-110 ${className}">${html}</button>`;
   const button=element.firstElementChild as HTMLButtonElement;
@@ -120,6 +122,42 @@ function overlayMarker([lat,lon]:[number,number],className:string,html:string,na
   return marker;
 }
 const arsoLink=(url:string)=>`<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="underline">ARSO</a>`;
+let vogelTimer=0;
+function vogelCamera(container:HTMLElement){
+  const figure=document.createElement('figure');
+  figure.dataset.provider='vogel';
+  figure.hidden=true;
+  figure.className='mt-4 border-t border-zinc-200 pt-3';
+  figure.innerHTML=`<a target="_blank" rel="noopener" class="block"></a>
+    <figcaption class="mt-1 text-xs text-zinc-500">Snežko Snežak · <a href="https://vogel.si/kamere/" target="_blank" rel="noopener" class="underline">Vogel</a> · <span></span></figcaption>`;
+  container.insertBefore(figure,container.firstChild);
+  const link=figure.querySelector('a')!,caption=figure.querySelector('span')!;
+  async function refresh(){
+    if(!figure.isConnected)return;
+    try{
+      const frame=await imageSource('vogel-camera');
+      const image=new Image();
+      image.className='aspect-video w-full rounded bg-zinc-100 object-cover';
+      image.alt='Vogel · Snežko Snežak';
+      image.src=frame.url;
+      await image.decode();
+      if(!figure.isConnected)return;
+      link.href=frame.url;
+      link.replaceChildren(image);
+      const stale=frame.stale||Date.now()-frame.modified>1800000;
+      caption.textContent=(stale?'Zastarelo · ':'')+date(frame.modified);
+      caption.classList.toggle('text-amber-700',stale);
+      figure.hidden=false;
+    }catch{
+      figure.hidden=true;
+    }
+    if(!figure.isConnected)return;
+    showThanks();
+    vogelTimer=window.setTimeout(refresh,300000);
+  }
+  void refresh();
+}
+const missingCameras=new Set<Marker>();
 async function loadCameras() {
   const icon=`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${cameraPath}</svg>`;
   const markerClass='grid size-6 place-items-center rounded-full';
@@ -127,60 +165,86 @@ async function loadCameras() {
 
   const linked=alpejadranCameras.map((cam):Item=>{
     const elevation=`${cam.elevation} m`,name=`Spletna kamera: ${cam.name}`;
-    const marker=overlayMarker(cam.location,`${markerClass} text-brand hover:text-brand-dark`,icon,name,(marker,isExtra)=>{
+    const marker=overlayMarker(cam.location,`${markerClass} text-brand hover:text-brand-dark`,icon,name,(marker,target)=>{
       const url=`https://alpejadran.si/cam/${encodeURIComponent(cam.slug)}`,note=cam.approximate?' · približna lokacija':'';
       openCard(marker,cam.name,`${elevation} · Vir: Alpejadran${note}`,
-        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,'alpejadran',isExtra);
+        `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-3 inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-dark">Poglej spletno kamero</a>`,'alpejadran',target);
     });
 
-    return {row:{elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
+    return {row:{station:cam.station,elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
   });
   // The link-only cameras still work if the ARSO catalog cannot load.
   const data=await fetch('/webcams.json').then(response=>response.ok?response.json():null).catch(()=>null);
   const list=Array.isArray(data)?data as Webcam[]:[];
   return list.map((cam):Item=>({row:{group:cam.region,title:cam.name,sub:cam.images.map(image=>image.title).join(' · '),value:'',
     icon:rowIcon('text-zinc-700')},
-  marker:overlayMarker(cam.location,`${markerClass} text-zinc-700 hover:text-black`,icon,`Spletna kamera: ${cam.name}`,(marker,isExtra)=>{
-    // Bust browser caches once a minute so a reopened card shows a fresh image.
-    const minute=Math.floor(Date.now()/60000);
-    const images=cam.images.map(image=>{
-      const url=`${image.url}?t=${minute}`;
-      return `<figure><a href="${escape(url)}" target="_blank" rel="noopener noreferrer" class="block"><img src="${escape(url)}" alt="${escape(`${cam.name} · ${image.title}`)}" loading="lazy" class="aspect-video w-full rounded bg-zinc-100 object-cover"></a>
-        <figcaption class="mt-1 text-xs text-zinc-500">${escape(image.title)} · <span data-capture>Čas posnetka se nalaga …</span></figcaption></figure>`;
-    }).join('');
-    const card=openCard(marker,cam.name,`${arsoLink(cam.page)} · ${escape(cam.region)} · spletna kamera`,`<div class="grid gap-3 py-3">${images}</div>`,'arso',isExtra);
-    const figures=Array.from(card.querySelectorAll('figure'));
-    figures.forEach((figure,i)=>{
-      const preview=figure.querySelector('img')!;
-      preview.addEventListener('error',()=>{
-        markerButton(marker).classList.add('opacity-50');
-        preview.alt='Kamera ni na voljo';
-      });
-      preview.addEventListener('load',()=>markerButton(marker).classList.remove('opacity-50'));
-      void source<Record<string,WebcamFrame>>(cam.images[i].source).then(({data})=>{
-        if(!figure.isConnected)return;
-        const frame=data?.[cam.images[i].url],caption=figure.querySelector<HTMLElement>('[data-capture]')!;
-        if(!frame){caption.textContent='Čas posnetka ni na voljo';return;}
-        // Preload before replacing the image and its timestamp together.
-        const image=figure.querySelector('img')!,next=new Image();
-        next.onload=()=>{
-          if(!figure.isConnected)return;
-          image.src=frame.url;figure.querySelector('a')!.href=frame.url;
-          const time=document.createElement('time');time.dateTime=frame.at;time.textContent=date(frame.at);
-          caption.replaceChildren(time);
-        };
-        next.onerror=()=>{caption.textContent='Čas posnetka ni na voljo';};
-        next.src=frame.url;
-      }).catch(()=>{figure.querySelector('[data-capture]')!.textContent='Čas posnetka ni na voljo';});
+  marker:overlayMarker(cam.location,`${markerClass} text-zinc-700 hover:text-black`,icon,`Spletna kamera: ${cam.name}`,(marker,target)=>{
+    // The undated ARSO URL returns a placeholder JPEG even when no photo exists.
+    const card=openCard(marker,cam.name,`${arsoLink(cam.page)} · ${escape(cam.region)} · spletna kamera`,
+      '<div data-webcam class="grid gap-3 py-3"></div>','arso',target);
+    const gallery=card.querySelector<HTMLElement>('[data-webcam]')!;
+    if(target)card.setAttribute('hidden','');
+    else gallery.textContent='Nalaganje …';
+    let remaining=cam.images.length,empty=0;
+    cam.images.forEach(async({source:key,url,title},index)=>{
+      try{
+        const {data,error}=await source<Record<string,WebcamFrame>>(key);
+        const frame=data?.[url];
+        if(!gallery.isConnected||error)return;
+        if(!frame){empty++;return;}
+        const image=new Image();
+        image.alt=`${cam.name} · ${title}`;
+        image.className='aspect-video w-full rounded bg-zinc-100 object-cover';
+        image.src=frame.url;
+        await image.decode();
+        if(!gallery.isConnected)return;
+        const figure=document.createElement('figure');
+        figure.style.order=String(index);
+        figure.innerHTML=`<a href="${escape(frame.url)}" target="_blank" rel="noopener noreferrer" class="block"></a>
+          <figcaption class="mt-1 text-xs text-zinc-500">${escape(title)} · <time>${date(frame.at)}</time></figcaption>`;
+        figure.querySelector('a')!.appendChild(image);
+        if(!gallery.childElementCount)gallery.replaceChildren();
+        gallery.appendChild(figure);
+        if(target&&card.hasAttribute('hidden')){card.removeAttribute('hidden');showThanks();}
+      }catch{/* Skip a missing frame without hiding the other views. */}
+      finally{
+        if(--remaining===0&&gallery.isConnected&&!gallery.childElementCount){
+          if(target)card.remove();
+          else gallery.textContent='Kamera ni na voljo.';
+          // Only a confirmed empty feed should hide a pin on a weak connection.
+          if(empty===cam.images.length&&!missingCameras.has(marker)){
+            missingCameras.add(marker);
+            marker.element.hidden=true;
+            syncLocations();
+            window.setTimeout(()=>{missingCameras.delete(marker);syncLocations();},600000);
+          }
+        }
+      }
     });
   })})).concat(linked);
 }
 // Each station is a pill like the list row: a snowflake, the snow depth and, in blue, the new snow ("55 cm +15").
 // Stations with all readings 0 or missing are left out. The panel has both readings with their times.
 const snowBars=[
-  {key:'newSnow',title:'Novi sneg',unit:'cm',color:'bg-sky-300'},
-  {key:'depth',title:'Snežna odeja',unit:'cm',color:'bg-sky-600'},
+  {key:'newSnow',title:'Novi sneg',unit:'cm'},
+  {key:'depth',title:'Snežna odeja',unit:'cm'},
 ] as const;
+function temperatureValue(reading?:Reading){
+  return `<span class="inline-flex items-center gap-1 whitespace-nowrap font-semibold tabular-nums" data-current-temp>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="text-orange-600"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0Z"/><path d="M12 9v9"/><circle cx="12" cy="18" r="1" fill="currentColor"/></svg>
+    <span class="sr-only">Temperatura </span>${reading?celsius(reading.value):'—'}</span>`;
+}
+function setTemperature(row:HTMLElement,reading?:Reading){
+  row.querySelector('[data-temp-value]')!.innerHTML=temperatureValue(reading);
+  row.querySelector('[data-temp-time]')!.textContent=reading?'Temperatura · '+date(reading.at):'';
+}
+function renderWindTemperature(){
+  const target=$('wind-temperature');
+  const shared=$('site-snow').querySelector<HTMLElement>('[data-shared-temp]');
+  const reading=selected?.temperature;
+  if(shared&&reading)setTemperature(shared,reading);
+  target.innerHTML=reading&&!shared?`<div class="flex items-center gap-2 text-base">${temperatureValue(reading)}<span class="text-xs text-zinc-500">${date(reading.at)}</span></div>`:'';
+}
 async function snowItems() {
   const latest=await source<SnowStation[]>('snow').catch(()=>null);
   const data=latest?.data??read<SnowStation[]|null>('snow-v1',null);
@@ -200,27 +264,30 @@ async function snowItems() {
     const expired=!latest?.data||!at||Date.now()-Date.parse(at)>(geo?3600000:86400000);
     const row={elevation:station.elevation,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
-    return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,isExtra)=>{
-      const rows=snowBars.filter(bar=>station[bar.key]).map(bar=>{
-        const reading=station[bar.key];
-        return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
-          <td class="py-1 font-semibold tabular-nums">${amount(reading,bar.unit)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${reading?date(reading.at):''}</td></tr>`;
-      }).join('');
+    return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,target)=>{
+      const shared=target&&selected?.name===station.name&&!geo;
+      const times=snowBars.flatMap(({key,title})=>station[key]?[`<div>${title} · ${date(station[key].at)}</div>`]:[]).join('');
+      const summary=`<details data-snow-summary ${shared?'data-shared-temp':''} class="group/readings border-b border-zinc-100">
+        <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-1 whitespace-nowrap text-sm font-semibold tabular-nums min-[375px]:text-base [&::-webkit-details-marker]:hidden">
+          <span class="inline-flex items-center gap-1"><span class="sr-only">Snežna odeja </span>${flake}${amount(d,'cm')}</span>
+          <span class="text-sky-700"><span class="sr-only">Novi sneg </span>${n?'+'+amount(n,'cm'):'—'}</span>
+          <span class="flex items-center gap-1"><span class="flex" data-temp-value></span><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" class="text-zinc-500 group-open/readings:rotate-180"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </summary>
+        <div class="space-y-0.5 pb-2 text-xs tabular-nums text-zinc-500">${times}<div data-temp-time></div></div>
+      </details>`;
       const provider=geo?'<a href="https://data.hub.geosphere.at/dataset/klima-v2-10min" target="_blank" rel="noopener noreferrer" class="underline">GeoSphere Austria</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" class="underline">CC BY 4.0</a>':arsoLink('https://vreme.arso.gov.si/sneg/tabela');
-      const card=openCard(marker,station.name,`${provider} · sneg${altitude(station)} · ${row.sub}`,
-        `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>
-        <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,geo?null:'arso',isExtra);
-      const table=card.querySelector('tbody')!;
-      if(!isExtra||!selected?.temperature){
-        const showTemperature=(reading?:Reading)=>{
-          if(!reading)return;
-          table.insertAdjacentHTML('beforeend',`<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm bg-orange-600"></span>Temperatura</th>
-            <td class="py-1 font-semibold tabular-nums">${celsius(reading.value)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${date(reading.at)}</td></tr>`);
-        };
-        if(geo)showTemperature(station.temperature);
-        else void source<Record<string,Reading>>('temperatures').then(({data})=>{
-          showTemperature(data?.[station.location.map(n=>n.toFixed(4)).join(',')]);
-        }).catch(()=>{/* The snow readings still work without the temperature feed. */});
+      const card=openCard(marker,station.name,'',
+        `${summary}
+        <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>
+        <p data-snow-meta class="text-xs text-zinc-500">${provider} · sneg${altitude(station)} · ${row.sub}</p>`,geo?'geosphere':'arso',target);
+      const temperature=shared?selected?.temperature:station.temperature;
+      const readings=card.querySelector<HTMLElement>('[data-snow-summary]')!;
+      setTemperature(readings,temperature);
+      if(!geo&&!temperature){
+        void source<Record<string,Reading>>('temperatures').then(({data})=>{
+          if(shared&&selected?.temperature)return;
+          setTemperature(readings,data?.[station.location.map(n=>n.toFixed(4)).join(',')]);
+        }).catch(()=>{/* Keep the placeholder when the temperature feed is unavailable. */});
       }
       void snowChart(card.querySelector<HTMLElement>('[data-snow-history]')!,station);
     })};
@@ -326,7 +393,7 @@ async function loadAvalanche(request:number) {
 
 const observations:Item[]=[];
 
-const actions=new WeakMap<Marker,(marker:Marker,isExtra?:boolean)=>void>();
+const actions=new WeakMap<Marker,(marker:Marker,target?:HTMLElement)=>void>();
 async function addObservations(load:()=>Promise<Item[]>,error:string) {
   try {
     const items=await load();
@@ -350,13 +417,12 @@ const wide=matchMedia('(min-width: 768px)');
 // ---- Site panel ----
 let history:Snapshot<WindSample[]>|null=null;
 let historyRequest=0,historyLoading=false,historyError='',selectedTime:string|null=null;
-function renderHeader() {
+function renderWindDetails() {
   if(!selected)return;
   const {stale,label}=freshness(selected);
   $('site-name').textContent=selected.name;
-  const temp=selected.temperature;
-  $('site-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)}${altitude(selected)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`+
-    (temp?`<span class="block font-medium text-orange-800">Temperatura ${celsius(temp.value)} · ${date(temp.at)}</span>`:'');
+  $('wind-meta').innerHTML=`<a href="${escape(selected.url)}" target="_blank" rel="noopener noreferrer" class="underline">${sourceLabel[selected.source]}</a> · ${escape(selected.region)}${altitude(selected)} · ${selected.observedAt?escape(date(selected.observedAt)):''} · <span class="${stale?'text-amber-700':''}">${escape(label)}</span>`;
+  renderWindTemperature();
 }
 // The panel shows the last 4 hours of readings (before the newest one).
 function recent():WindSample[] {
@@ -423,11 +489,11 @@ function openSite(id:string) {
   if(selected?.id!==id){history=null;selectedTime=null;$('site-rose').hidden=true;}
   clearOpen();
   selected=station;
+  $('site-wind').dataset.provider=station.source;
   showContent('wind');
-  renderHeader();renderMarkers();
+  renderWindDetails();renderMarkers();
   placePanel();
   void loadHistory();void loadRose();
-  showThanks(station.source);
   const slug=slugs().get(id);
   if(slug)window.history.replaceState(null,'',`#${slug}`);
   // Focus the panel itself (no highlighted button); Tab then reaches the close button.
@@ -441,7 +507,8 @@ const panel=$('site'),page=$('map-page');
 let kind:'wind'|'card'='wind';
 function showContent(next:'wind'|'card') {
   kind=next;
-  $('site-wind').hidden=kind!=='wind';$('site-card').hidden=kind!=='card';$('site-share').hidden=kind!=='wind';
+  $('site-meta').hidden=kind!=='card';
+  $('site-wind').hidden=kind!=='wind';$('site-card').hidden=kind!=='card';
   // Wind graphs need the width; a webcam or snow card is narrower (same widths as --drawer in index.astro).
   panel.classList.toggle('md:w-[560px]',kind==='wind');panel.classList.toggle('md:w-96',kind==='card');
 }
@@ -460,6 +527,7 @@ for(const button of document.querySelectorAll<HTMLButtonElement>('[data-zoom]'))
   });
 }
 function placePanel() {
+  panel.scrollTop=0;
   setPanel(true);
   showCompanions();
 }
@@ -471,7 +539,9 @@ function navigate(at:Position) {
 }
 // What is open (station or card) is closed, but the panel stays: something else opens in it next.
 function clearOpen() {
-  if(selected){selected=null;++historyRequest;renderMarkers();showThanks(null);}
+  clearTimeout(vogelTimer);
+  panel.querySelector('[data-provider=vogel]')?.remove();
+  if(selected){selected=null;++historyRequest;renderMarkers();}
   ring(openMarker,false);openMarker=null;renderList();
 }
 // Open/close with a slide (up on phones, from the right on desktop) and fade. data-drawer moves the map controls.
@@ -482,10 +552,16 @@ function setPanel(open:boolean) {
   if(open)page.dataset.drawer=kind;else delete page.dataset.drawer;
   renderList();
 }
-// Under the readings, thanks to the station's data source (its block in #site-thanks).
-function showThanks(source:Station['source']|'alpejadran'|null) {
-  const thanks=$('site-thanks');thanks.hidden=source===null;
-  for(const block of thanks.querySelectorAll<HTMLElement>('[data-source]'))block.hidden=block.dataset.source!==source;
+// Credit each provider once, in the order its sections appear.
+function showThanks(){
+  const credits=$('site-thanks');
+  const providers=Array.from(panel.querySelectorAll<HTMLElement>('[data-provider]:not([hidden])'),el=>el.dataset.provider);
+  for(const block of credits.querySelectorAll<HTMLElement>('[data-source]')){
+    const order=providers.indexOf(block.dataset.source);
+    block.hidden=order===-1;
+    block.style.order=String(order);
+  }
+  credits.hidden=!providers.some(Boolean);
 }
 // returnFocus: when closed from the keyboard, put focus back on the marker.
 function closePanel(returnFocus=false) {
@@ -571,7 +647,7 @@ addEventListener('resize',()=>{if(selected)renderHistory();});
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
 let mode:'map'|'list'=page.dataset.mode==='list'?'list':'map';
-type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;arso?:boolean;windArrow?:string};
+type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;windArrow?:string};
 let locations:ListRow[]=[];
 const altitude=({elevation}:{elevation?:number})=>elevation===undefined?'':` · ${elevation} m`;
 
@@ -599,10 +675,15 @@ function groupLocations(){
 const nearby=document.createElement('div');
 nearby.className='flex flex-wrap gap-1 py-2 empty:hidden';
 nearby.id='nearby';
-$('site-card').insertAdjacentElement('beforebegin',nearby);
+$('companions').insertAdjacentElement('afterend',nearby);
 function showNearby(){
   const current=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
   const group=current&&groups.get(current);
+  // A station followed only by its displayed cameras needs no switching controls.
+  if(group&&mode==='map'&&group[0]===current&&group.slice(1).every(row=>!row.windArrow&&row.group!=='Snežna odeja')){
+    nearby.replaceChildren();
+    return;
+  }
   const html=group?.map(row=>`<button type="button" data-id="${escape(row.id)}" aria-pressed="${row===current}"
     class="flex min-h-10 items-center gap-1 rounded-lg bg-zinc-100 px-2 text-left text-xs font-medium aria-pressed:bg-brand/10 aria-pressed:text-brand-dark">
     <span class="flex items-center [&_svg]:size-4">${row.icon}</span>${escape(row.title)}${altitude(row)}</button>`).join('')??'';
@@ -619,7 +700,7 @@ function syncLocations(){
   locations=stations.filter(s=>markers.has(s.id)).map(s=>{
     const {stale,label}=freshness(s,now),marker=markers.get(s.id)!;
     const windArrow=`<svg viewBox="-18 -18 36 36" width="21" height="21" class="overflow-visible shrink-0 ${stale?'opacity-50':''}" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`;
-    return {id:s.id,elevation:s.elevation,windArrow,arso:s.source==='arso',marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
+    return {id:s.id,elevation:s.elevation,windArrow,marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
       icon:`<svg viewBox="-18 -18 36 36" width="26" height="26" class="overflow-visible" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`,
       value:`${speed(s.avg)}<span class="font-normal text-zinc-500">${s.gust===null?'':' / '+speed(s.gust)} m/s</span>`};
   });
@@ -630,14 +711,15 @@ function syncLocations(){
   const snowFirst=[...observations.concat(avalancheItems).entries()].sort(([,a],[,b])=>Number(b.row.group==='Snežna odeja')-Number(a.row.group==='Snežna odeja'));
   for(const [i,item] of snowFirst){
     const {marker,row}=item,key=point(marker);
+    if(missingCameras.has(marker))continue;
     const region=row.group==='Nevarnost plazov';
     let site=region?undefined:sites.get(key);
     if(!site&&!region){
       const at=marker.at;
-      if(row.group==='Snežna odeja'){
-        // Keep ARSO snow matches limited to coordinate rounding.
-        site=winds.find(s=>s.arso&&s.title===row.title&&s.marker.at.every((n,i)=>Math.abs(n-at[i])<=0.00005001));
-      }else{
+      // Prefer a named station even when its sensors have different coordinates.
+      const snow=row.group==='Snežna odeja';
+      site=(snow?winds:locations).find(s=>(s.windArrow||s.group==='Snežna odeja')&&s.title===row.title&&meters(at,s.at)<=1000);
+      if(!site&&!snow){
         // Camera names and coordinates vary across providers.
         let nearestMeters=100;
         for(const station of locations){
@@ -691,6 +773,9 @@ function syncLocations(){
     const extra=(snow&&snow!==row.primary?snow.icon+snow.value:'')+(camera&&camera!==row.primary?camera.icon:'');
     if(extra)el.insertAdjacentHTML('beforeend',`<span data-extra class="pointer-events-none absolute left-full top-0 flex w-max items-center whitespace-nowrap rounded-full bg-white/90 text-xs">${extra}</span>`);
   }
+  // A camera or snow marker can be opened before its station's other feeds arrive.
+  const owner=openMarker&&locations.find(row=>row.extras.some(item=>item.marker===openMarker));
+  if(owner){openLocation(owner);return;}
   showNearby();
   layoutMarkers();renderList();
   if(document.activeElement===search)renderResults();
@@ -698,8 +783,33 @@ function syncLocations(){
 function showCompanions(){
   showNearby();
   const site=locations.find(r=>r.marker===openMarker||r.id===selected?.id);
-  $('companions').replaceChildren();
-  for(const {marker} of site?.extras??[])actions.get(marker)?.(marker,true);
+  const snow=$('site-snow'),cameras=$('companions');
+  snow.replaceChildren();
+  const vogel=panel.querySelector<HTMLElement>('[data-provider=vogel]');
+  if(vogel?.parentElement===cameras)cameras.replaceChildren(vogel);
+  else cameras.replaceChildren();
+  if(!site){showThanks();return;}
+  if(site.title==='Vogel'&&!vogel){
+    const cameraOnly=site.primary&&site.group!=='Snežna odeja';
+    vogelCamera(cameraOnly?$('site-card'):cameras);
+  }
+  const items=new Map<Marker,Row>();
+  const group=groups.get(site);
+  // A combined map pin also represents nearby snow gauges and cameras.
+  const members=mode==='map'&&group?.[0]===site?group:[site];
+  // The station's own cameras come before other cameras on the same pin.
+  for(const item of site.extras)items.set(item.marker,item.row);
+  for(const item of observations)if(item.row.station===site.title)items.set(item.marker,item.row);
+  for(const member of members){
+    if(member===site)continue;
+    if(member.primary)items.set(member.marker,member.primary);
+    for(const item of member.extras)items.set(item.marker,item.row);
+  }
+  for(const [marker,row] of items){
+    actions.get(marker)?.(marker,row.group==='Snežna odeja'?snow:cameras);
+  }
+  renderWindTemperature();
+  showThanks();
 }
 // Reserve symbol space first, then fit labels around the surviving symbols.
 function layoutMarkers(){
@@ -901,13 +1011,6 @@ function openLinked():boolean {
 }
 let linkPending=true;
 addEventListener('hashchange',()=>void openLinked());
-$('site-share').addEventListener('click',async()=>{
-  const url=location.href,title=selected?.name??'Agregator';
-  try {
-    if(navigator.share&&matchMedia('(pointer: coarse)').matches)await navigator.share({title,url});
-    else {await navigator.clipboard.writeText(url);$('site-share-status').textContent='Povezava kopirana';$('site-share').title='Kopirano';setTimeout(()=>{$('site-share').title='Deli povezavo';$('site-share-status').textContent='';},2000);}
-  } catch {/* Share menu closed, or no clipboard access. */}
-});
 
 async function update() {
   await refreshWind();
@@ -917,7 +1020,7 @@ async function update() {
   if(linkPending&&stations.length){linkPending=false;openLinked();}
   if(selected) {
     selected=stations.find(s=>s.id===selected!.id)??selected;
-    renderHeader();
+    renderWindDetails();
     await Promise.all([loadHistory(),loadRose()]);
   }
 }
@@ -927,4 +1030,4 @@ void addObservations(loadCameras,'Kamere niso na voljo');
 const refreshSnow=()=>void addObservations(snowItems,'Sneg ni na voljo');
 refreshSnow();
 addEventListener('online',refreshSnow);
-startPolling(update,()=>{renderMarkers();renderHeader();});
+startPolling(update,()=>{renderMarkers();renderWindDetails();});
