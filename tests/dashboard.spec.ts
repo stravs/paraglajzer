@@ -129,7 +129,7 @@ test('Zemljevid: search opens combined ARSO observations',async({page})=>{
   await expect(page.locator('#companions')).toContainText('spletna kamera');
   await expect(page.locator('#site-search')).toBeHidden();
 });
-test('Zemljevid: phone list opens full height and preserves the viewport and sorting',async({page})=>{
+test('Zemljevid: phone list opens full height and preserves the viewport',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   const now=Date.now();
   const snow={name:'Zimska postaja',location:[46.39,14.25],depth:{value:12,at:new Date(now).toISOString()},newSnow:null};
@@ -141,13 +141,11 @@ test('Zemljevid: phone list opens full height and preserves the viewport and sor
   await expect(page.locator('#list')).toBeVisible();
   await expect(page.locator('#mode-toggle')).toHaveAccessibleName('Zemljevid');
   await expect(page.locator('#list-items')).not.toContainText('Osorščici');
-  await expect(page.locator('#sort')).toHaveValue('type');
   const rows=page.locator('#list-items button');
   await expect(rows.first()).toContainText('Zimska postaja');
+  await expect(rows.first()).toContainText('12 cm');
   await expect(rows.nth(1)).toContainText('m/s');
-  await page.locator('#sort').selectOption('name');
-  await expect(rows.first()).not.toContainText('Zimska postaja');
-  await page.locator('#sort').selectOption('wind');
+  if(await page.locator('#list-stale').isVisible())await page.locator('#list-stale summary').click(); // live data: Sv. Peter may be stale
   const view=await page.locator('#geography').getAttribute('viewBox');
   await page.locator('#list-items [data-id="vetr-peter"]').click();
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter');
@@ -156,7 +154,6 @@ test('Zemljevid: phone list opens full height and preserves the viewport and sor
   await page.locator('#site-close').click();
   await expect(page.locator('#site')).toBeHidden();
   await expect(page.locator('#list')).toBeVisible();
-  await expect(page.locator('#sort')).toHaveValue('wind');
   await page.locator('#mode-toggle').click();
   await expect(page.locator('#geography')).toHaveAttribute('viewBox',view!);
 });
@@ -205,7 +202,7 @@ test('Zemljevid: optional desktop viewport list',async({page})=>{
   await page.goto(base);
   await expect(page.locator('#list')).toBeHidden();
   await page.locator('#mode-toggle').click();
-  await expect(page.locator('#list-items [data-id="vetr-peter"]')).toBeVisible({timeout:45000});
+  await expect(page.locator('#list-items [data-id="vetr-peter"]')).toBeAttached({timeout:45000});
   expect((await page.locator('#list').boundingBox())!.width).toBe(320);
 });
 test('Zemljevid: cameras within 100 m share the wind marker and remain searchable',async({page})=>{
@@ -303,7 +300,7 @@ test('Zemljevid: Alpejadran cameras link to the original page without loading me
 
   await page.locator('#site-close').click();
   await page.locator('#mode-toggle').click();
-  await page.locator('#list-items').getByRole('button',{name:/Triglavski dom na Kredarici.*2515 m/}).click();
+  await page.locator('#list-items').getByRole('button',{name:/Triglavski dom na Kredarici/}).click();
   await expect(link).toBeVisible();
 
   await page.locator('#site-close').click();
@@ -455,7 +452,6 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   await expect(page.locator('#avalanche-legend')).toHaveCount(0);
   const badge=page.locator('button[title^="Nevarnost plazov: Savinjske Alpe"]');
   await expect(badge).toHaveText('3');
-  await expect(page.locator('#list-items')).toContainText('Moker sneg nad 1800 m');
   expect(photoLoaded).toBe(false);
   await badge.click();
   await expect(page.locator('#site-name')).toHaveText('Savinjske Alpe in Koroška');
@@ -480,6 +476,8 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   await expect(photo.locator('a')).toHaveAttribute('href','https://static.si.lawinen-warnung.eu/media_files/SI/test.webp');
   await page.locator('#site-close').click();
   await page.locator('#mode-toggle').click();
+  await expect(page.locator('#list-items')).toContainText('Moker sneg nad 1800 m');
+  await expect(page.locator('#list-items button').filter({hasText:/Velika|Znatna|Zmerna|Majhna/}).first()).toContainText('Velika'); // highest danger first
   const kaninRow=page.locator('#list-items').getByRole('button',{name:/Kanin.*FVG · AINEVA.*Velika/});
   await expect(kaninRow).toBeVisible();
   await expect(page.locator('#list-items')).not.toContainText('Vzhodna Koralpa'); // provider down
@@ -539,7 +537,7 @@ test('Zemljevid: a link with the site name opens it; the address follows the ope
   await expect(page).toHaveURL(`${base}/`);
 });
 
-test('Zemljevid: crop stations, sort the selected list and clear the area',async({page})=>{
+test('Zemljevid: crop stations, list the selected area and clear the area',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto(base);
   await expect(page.locator('.map-marker[title^="Sv. Peter"]')).toBeAttached({timeout:30000});
@@ -564,9 +562,7 @@ test('Zemljevid: crop stations, sort the selected list and clear the area',async
   await apply.click();
   const rows=page.locator('#list-items button');
   await expect(rows).toHaveCount(count);
-  await expect(page.locator('#count')).toHaveText('Izbor · '+count);
-  await page.locator('#sort').selectOption('wind');
-  await expect(rows).toHaveCount(count);
+  if(await page.locator('#list-stale').isVisible())await page.locator('#list-stale summary').click();
   await rows.first().click();
   await expect(page.locator('#site')).toHaveAttribute('data-sheet','full');
   await page.locator('#site-close').click();
@@ -840,4 +836,41 @@ test('Zemljevid: Vogar keeps separate wind readings and temperatures on both gra
   await page.locator('#list-items [data-id=skytech-vogar]').click();
   await expect(graphs.locator('svg[data-chart]')).toHaveCount(2);
   await expect(graphs.locator('output').first()).toContainText('-1,5 °C');
+});
+
+test('Zemljevid: list ranks snow, then fresh wind, then cameras and collapses stale stations',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.2,46.3],zoom:11})));
+  const now=Date.now(),at=new Date(now-120000).toISOString(),old=new Date(now-5*3600000).toISOString();
+  const snapshot=(data:unknown)=>({data,fetchedAt:now,checkedAt:now,nextCheck:now+600000,error:null});
+  const station=(id:string,name:string,avg:number,lat:number,extra={})=>({id,name,region:'Test',source:'skytech',url:'/',avg,gust:avg+1,direction:'JZ',
+    observedAt:at,interval:5,note:'',location:[lat,14.2],...extra});
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+600000,sources:{vetr:snapshot([]),arso:snapshot([]),luftar:snapshot([]),skytech:snapshot([
+    station('skytech-a','Šibka',1,46.28,{elevation:1234,temperature:{value:-2.3,at}}),
+    station('skytech-b','Močna',6,46.30,{temperature:{value:9.9,at:old}}),
+    station('skytech-c','Stara',20,46.32,{observedAt:old}),
+    station('skytech-d','Zasnežena',20,46.34,{observedAt:old}),
+  ])}}}));
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([{name:'Šibka',location:[46.28,14.2],elevation:1234,depth:{value:7,at},newSnow:null},
+    {name:'Zasnežena',location:[46.34,14.2],depth:{value:50,at},newSnow:null}])}));
+  await page.route('**/webcams.json',route=>route.fulfill({json:[{name:'Kamera',region:'Test',location:[46.26,14.2],images:[],page:'/'}]}));
+  await page.goto(base);
+  await expect(page.locator('.map-marker[title^="Močna"]')).toBeAttached({timeout:45000});
+  await page.locator('#mode-toggle').click();
+  const fresh=page.locator('#list-fresh button');
+  // Fresh snow keeps a station with stale wind in the list, without that wind.
+  await expect(fresh.nth(0)).toContainText('Zasnežena');
+  await expect(fresh.nth(0)).toContainText('50 cm');
+  await expect(fresh.nth(0)).not.toContainText('m/s');
+  for(const text of ['Šibka','7 cm','-2,3 °C','1.0 / 2.0 m/s'])await expect(fresh.nth(1)).toContainText(text);
+  await expect(fresh.nth(1)).not.toContainText('1234');
+  for(const text of ['Močna','JZ · 2 min','6.0 / 7.0 m/s'])await expect(fresh.nth(2)).toContainText(text);
+  await expect(fresh.nth(2)).not.toContainText('°C'); // an old temperature is left out
+  await expect(fresh.filter({hasText:'Kamera'})).toHaveCount(1);
+  await expect(fresh.nth(3)).not.toContainText(/m\/s|cm/); // cameras follow
+  const stale=page.locator('#list-stale [data-id=skytech-c]');
+  await expect(page.locator('#list-stale summary')).toHaveText('Brez svežih podatkov (1)');
+  await expect(stale).toBeHidden();
+  await page.locator('#list-stale summary').click();
+  await expect(stale).toBeVisible();
 });

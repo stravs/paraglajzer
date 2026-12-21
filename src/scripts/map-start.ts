@@ -8,7 +8,6 @@ import { windColor } from './wind-charts';
 const early=new AbortController();
 const options={signal:early.signal};
 const page=$('map-page'),markers=$('early-wind'),search=$<HTMLInputElement>('site-search');
-const sort=$<HTMLSelectElement>('sort');
 const toggle=$<HTMLInputElement>('avalanche-toggle');
 const fold=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 function render(){
@@ -17,8 +16,9 @@ function render(){
   const pins:string[]=[],rows:string[]=[];
   const occupied:{x:number;y:number}[]=[];
   const query=fold(search.value.trim());
+  // Same order as the full list's wind stations: strongest wind first, stale stations last.
   const stations=windFeed.stations.slice().sort((a,b)=>
-    (sort.value==='wind'?(b.avg??-1)-(a.avg??-1):0)||a.name.localeCompare(b.name,'sl'));
+    Number(freshness(a).stale)-Number(freshness(b).stale)||(b.avg??-1)-(a.avg??-1)||a.name.localeCompare(b.name,'sl'));
   for(const s of stations){
     if(!s.location)continue;
     const {x,y}=project(s.location[1],s.location[0]);
@@ -38,8 +38,7 @@ function render(){
       <b class="text-sm">${reading} m/s</b></li>`);
   }
   markers.innerHTML=pins.join('');
-  $('count').textContent='Veter · '+rows.length;
-  $('list-items').innerHTML=rows.join('')||'<li class="p-3 text-zinc-600">Ni meritev.</li>';
+  $('list-fresh').innerHTML=rows.join('')||'<li class="p-3 text-zinc-600">Ni meritev.</li>';
 }
 function setMode(list:boolean){
   page.dataset.mode=list?'list':'map';
@@ -61,7 +60,6 @@ $('search-toggle').addEventListener('click',()=>{
   if(open){page.setAttribute('data-search','');$('search-toggle').setAttribute('aria-expanded','true');search.focus();}
 },options);
 search.addEventListener('input',render,options);
-sort.addEventListener('change',render,options);
 addEventListener('resize',render,options);
 toggle.disabled=true;
 render();

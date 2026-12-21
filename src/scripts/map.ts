@@ -1,4 +1,4 @@
-import { snowChart,temperatureValue } from './snow-chart';
+import { celsius,snowChart,temperatureValue } from './snow-chart';
 import { areaSelection } from './area-selection';
 import { TerrainMap,Marker,meters,type Position,type Bounds } from './terrain-map';
 import { regionPath,avoidStations } from './terrain';
@@ -8,7 +8,7 @@ import { windPanel } from './wind-panel';
 import { degrees,speed,arrowShape } from './wind';
 import { windFeed,refreshWind } from './wind-feed';
 import { alpejadranCameras } from '../lib/alpejadran-cameras';
-import { $,escape,date,freshness,imageSource,read,save,source,sourceLabel,startPolling } from './weather';
+import { $,escape,date,freshness,imageSource,read,save,source,startPolling } from './weather';
 import { windColor } from './wind-charts';
 import { avalancheCard,avalancheProviders,dangerColors,dangerNames,levelBadge,problemsLine,stale,staleColor,type AvalancheProvider } from './avalanche';
 
@@ -79,8 +79,9 @@ interface Webcam {name:string;region:string;location:[number,number];page:string
 const cameraPath='<path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/>';
 let openMarker:Marker|null=null;
 // A row in the station list (see "List"): group heading, title, a small line under it, an icon and a value on the
-// right (icon and value are HTML). Each extra layer's item is its marker with its row.
-interface Row {station?:string;elevation?:number;group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number}
+// right (icon and value are HTML). Each extra layer's item is its marker with its row. snow: depth in cm;
+// level: avalanche danger.
+interface Row {station?:string;elevation?:number;group:string;title:string;sub:string;icon:string;value:string;fade?:boolean;snow?:number;level?:number;temperature?:Reading}
 interface Item {marker:Marker;row:Row}
 // The open marker gets a green ring, like a selected station's label.
 const markerButton=(marker:Marker)=>marker.element.firstElementChild as HTMLButtonElement;
@@ -169,7 +170,7 @@ async function loadCameras() {
         `<a href="${url}" target="_blank" rel="noopener noreferrer" class="my-2 inline-block text-sm font-medium text-brand underline underline-offset-2">Poglej spletno kamero</a>`,'alpejadran',target);
     });
 
-    return {row:{station:cam.station,elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:elevation,icon:rowIcon('text-brand')},marker};
+    return {row:{station:cam.station,elevation:cam.elevation,group:'Alpejadran',title:cam.name,sub:'Zunanja povezava',value:'',icon:rowIcon('text-brand')},marker};
   });
   // The link-only cameras still work if the ARSO catalog cannot load.
   const data=await fetch('/webcams.json').then(response=>response.ok?response.json():null).catch(()=>null);
@@ -248,7 +249,7 @@ async function snowItems() {
     const name=`${station.name} · ${snowBars.filter(bar=>station[bar.key]).map(bar=>`${bar.title.toLowerCase()} ${amount(station[bar.key],bar.unit)}`).join(' · ')||'Ni podatkov'}`;
     const {depth,newSnow}=station,at=depth?.at??newSnow?.at;
     const expired=!latest?.data||!at||Date.now()-Date.parse(at)>(geo?3600000:86400000);
-    const row={elevation:station.elevation,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
+    const row={elevation:station.elevation,temperature:station.temperature,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
     return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,target)=>{
       const shared=target&&selected?.name===station.name&&!geo?selected:undefined;
@@ -348,7 +349,7 @@ async function loadAvalanche(request:number) {
     const label=`Nevarnost plazov: ${name} · ${level} ${dangerNames[level].toLowerCase()}`;
     const marker=overlayMarker(regionMiddle(geometry),'grid place-items-center rounded-md p-0.5',levelBadge(level,isStale),label,show);
     const problems=problemsLine(bulletin.problems)||'Brez posebnih problemov';
-    items.push({marker,row:{group:'Nevarnost plazov',title:name,sub:provider==='SI'?problems:`${issuer} · ${problems}`,fade:isStale,
+    items.push({marker,row:{group:'Nevarnost plazov',title:name,sub:provider==='SI'?problems:`${issuer} · ${problems}`,fade:isStale,level,
       icon:levelBadge(level,isStale),value:dangerNames[level]}});
     avalancheRegions.set(id,marker);
   }
@@ -562,8 +563,11 @@ addEventListener('keydown',event=>{if(event.key==='Escape'&&!document.querySelec
 // The list includes every marker in the viewport, including collapsed symbols.
 const listItems=$('list-items');
 let mode:'map'|'list'=page.dataset.mode==='list'?'list':'map';
-type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;snow?:number;windArrow?:string};
+type ListRow=Row&{id:string;marker:Marker;current:boolean;at:Position;extras:Item[];primary?:Row;wind?:number;windArrow?:string};
 let locations:ListRow[]=[];
+const isSnow=(row:Row)=>row.group==='Snežna odeja',isRegion=(row:Row)=>row.group==='Nevarnost plazov';
+// The snow, camera and avalanche rows at a location (its wind is on the location itself).
+const sensorsOf=(row:ListRow):Row[]=>[...(row.primary?[row.primary]:[]),...row.extras.map(item=>item.row)];
 const altitude=({elevation}:{elevation?:number})=>elevation===undefined?'':` · ${elevation} m`;
 
 // Group the map only. Keep the individual locations for search, crop and list.
@@ -592,7 +596,8 @@ function syncLocations(){
   locations=stations.filter(s=>markers.has(s.id)).map(s=>{
     const {stale,label}=freshness(s,now),marker=markers.get(s.id)!;
     const windArrow=`<svg viewBox="-18 -18 36 36" width="21" height="21" class="overflow-visible shrink-0 ${stale?'opacity-50':''}" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`;
-    return {id:s.id,elevation:s.elevation,windArrow,marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,group:s.region,title:s.name,sub:`${sourceLabel[s.source]} · ${label}`,fade:stale,
+    return {id:s.id,elevation:s.elevation,windArrow,marker,current:selected?.id===s.id,at:marker.at,extras:[],wind:s.avg??undefined,temperature:s.temperature,group:s.region,title:s.name,
+      sub:[degrees[s.direction]===undefined?'':s.direction,label==='Zastarelo'?date(s.observedAt!):label].filter(Boolean).join(' · '),fade:stale,
       icon:`<svg viewBox="-18 -18 36 36" width="26" height="26" class="overflow-visible" aria-hidden="true">${arrowShape(degrees[s.direction],windColor(s.avg),windColor(s.gust??s.avg))}</svg>`,
       value:`${speed(s.avg)}<span class="font-normal text-zinc-500">${s.gust===null?'':' / '+speed(s.gust)} m/s</span>`};
   });
@@ -622,13 +627,8 @@ function syncLocations(){
       }
     }
     marker.element.hidden=!!site;
-    if(site){
-      site.extras.push(item);
-      site.icon+=row.icon;
-      if(row.snow!==undefined)site.snow=row.snow;
-      if(row.value)site.value+=(site.value?'<br>':'')+row.value;
-      site.sub+=' · '+row.sub;
-    }else{
+    if(site)site.extras.push(item);
+    else{
       const entry={...row,primary:row,marker,id:'sensor-'+i,current:marker===openMarker,at:marker.at,extras:[]};
       locations.push(entry);
       if(!region)sites.set(key,entry);
@@ -646,10 +646,10 @@ function syncLocations(){
       if(small)small.element.hidden=true;
       continue;
     }
-    const sensors=group.flatMap(r=>[...(r.primary?[r.primary]:[]),...r.extras.map(item=>item.row)]);
+    const sensors=group.flatMap(sensorsOf);
     const wind=group.find(r=>r.windArrow);
-    const snow=sensors.find(sensor=>sensor.group==='Snežna odeja');
-    const camera=sensors.find(sensor=>sensor.group!=='Snežna odeja'&&sensor.group!=='Nevarnost plazov');
+    const snow=sensors.find(isSnow);
+    const camera=sensors.find(sensor=>!isSnow(sensor)&&!isRegion(sensor));
     const mixed=Number(!!wind)+Number(!!snow)+Number(!!camera)>1;
     if(view.zoom>=9&&mixed){
       const card=document.createElement('span');
@@ -756,8 +756,6 @@ function layoutMarkers(){
 }
 map.on('zoomend',renderMarkers);
 map.on('moveend',layoutMarkers);
-const sort=$<HTMLSelectElement>('sort');
-sort.addEventListener('change',renderList);
 let selection:Bounds|null=null;
 const updateArea=areaSelection(map,
   bounds=>locations.filter(row=>bounds.contains(row.at)).length,
@@ -773,36 +771,47 @@ const updateArea=areaSelection(map,
 $('area-clear').addEventListener('click',()=>{
   selection=null;
   renderList();
-  sort.focus({preventScroll:true});
+  listItems.querySelector('button')?.focus({preventScroll:true});
 });
 function inView(at:Position) {
   if(selection)return selection.contains(at);
   const {x,y}=map.project(at),left=0,right=map.root.clientWidth,top=header.offsetHeight,bottom=map.root.clientHeight;
   return x>=left&&x<=right&&y>=top&&y<=bottom;
 }
-function listTypeOrder(row:ListRow){
-  if(row.group==='Snežna odeja'||row.extras.some(item=>item.row.group==='Snežna odeja'))return 0;
-  if(row.windArrow)return 1;
-  return row.group==='Nevarnost plazov'?3:2;
+// One list row per location. HTML: icon, value and more (the line under the value). kind: snow, wind, cameras,
+// then avalanche regions; order: highest first within a kind.
+interface Entry {row:ListRow;kind:number;icon:string;sub:string;value:string;more:string;order:number;fade?:boolean;camera:boolean}
+const cameraMark=`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" class="shrink-0 text-zinc-400" aria-hidden="true">${cameraPath}</svg><span class="sr-only">, kamera</span>`;
+function listEntry(row:ListRow):Entry {
+  const sensors=sensorsOf(row),snow=sensors.find(isSnow),cameras=sensors.filter(sensor=>!isSnow(sensor)&&!isRegion(sensor));
+  // The list gives no time for the temperature, so only a current one is shown.
+  const reading=[row.temperature,snow?.temperature].find(t=>t&&Date.now()-Date.parse(t.at)<=3600000);
+  const temperature=reading?`<span>${celsius(reading.value)}</span>`:'',camera=cameras.length>0;
+  // A wind station with fresh snow is listed with the snow, its current wind on the second line.
+  if(snow&&(!snow.fade||!row.windArrow))return {row,kind:0,icon:snow.icon,sub:snow.sub,value:snow.value,
+    more:temperature+(row.windArrow&&!row.fade?`<span class="flex items-center gap-1 [&_svg]:size-3.5">${row.icon}<span>${row.value}</span></span>`:''),
+    order:snow.snow??-1,fade:snow.fade,camera};
+  if(row.windArrow)return {row,kind:1,icon:row.icon,sub:row.sub,value:row.value,more:temperature,order:row.wind??-1,fade:row.fade,camera};
+  const region=sensors.find(isRegion);
+  if(region)return {row,kind:3,icon:region.icon,sub:region.sub,value:region.value,more:'',order:region.level??0,fade:region.fade,camera:false};
+  return {row,kind:2,icon:row.icon,sub:[...new Set(cameras.map(camera=>camera.sub))].join(' · '),value:'',more:'',order:0,camera:false};
 }
+const entryHtml=({row,icon,sub,value,more,fade,camera}:Entry)=>`<li><button type="button" data-id="${escape(row.id)}" aria-current="${row.current}" class="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 aria-[current=true]:bg-brand/10">
+      <span class="grid w-7 shrink-0 place-items-center ${fade?'opacity-50':''}">${icon}</span>
+      <span class="min-w-0 flex-1"><span class="flex items-center gap-1.5"><span class="truncate font-medium">${escape(row.title)}</span>${camera?cameraMark:''}</span><span class="block truncate text-xs text-zinc-500">${escape(sub)}</span></span>
+      <span class="shrink-0 text-right tabular-nums ${fade?'opacity-50':''}"><span class="block text-sm font-semibold">${value}</span>${more?`<span class="flex justify-end gap-2 text-xs text-zinc-600">${more}</span>`:''}</span></button></li>`;
 function renderList() {
-  const key=sort.value;
-  const all=locations.filter(row=>inView(row.at)).sort((a,b)=>{
-    let order=0;
-    if(key==='type')order=listTypeOrder(a)-listTypeOrder(b);
-    if(key==='wind'||key==='snow')order=(b[key]??-1)-(a[key]??-1);
-    return order||a.title.localeCompare(b.title,'sl');
-  });
+  const entries=locations.filter(row=>inView(row.at)).map(listEntry);
+  for(const {row} of entries)row.current=row.id===selected?.id||row.marker===openMarker;
+  const byName=(a:Entry,b:Entry)=>a.row.title.localeCompare(b.row.title,'sl');
+  const fresh=entries.filter(entry=>!entry.fade).sort((a,b)=>a.kind-b.kind||b.order-a.order||byName(a,b)),old=entries.filter(entry=>entry.fade).sort(byName);
   updateArea();
   $('area-clear').hidden=!selection;
-  $('count').textContent=(selection?'Izbor · ':'Na karti · ')+all.length;
-  const content=all.map(row=>{row.current=row.id===selected?.id||row.marker===openMarker;return `<li><button type="button" data-id="${escape(row.id)}" aria-current="${row.current}" class="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 aria-[current=true]:bg-brand/10">
-      <span class="flex shrink-0 items-center ${row.fade?'opacity-50':''}">${row.icon}</span>
-      <span class="min-w-0 flex-1"><span class="block truncate font-medium">${escape(row.title)}</span><span class="block truncate text-xs text-zinc-500">${escape(row.sub)}</span></span>
-      <span class="shrink-0 text-sm font-semibold tabular-nums ${row.fade?'opacity-50':''}">${row.value}</span></button></li>`;}).join('');
   // Rows are redrawn on every update; keep keyboard focus on the same row.
   const focused=listItems.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.id:undefined;
-  listItems.innerHTML=content||'<li class="p-3 text-sm text-zinc-500">Na tem območju ni postaj.</li>';
+  $('list-fresh').innerHTML=fresh.map(entryHtml).join('')||`<li class="p-3 text-sm text-zinc-500">${old.length?'Ni svežih podatkov.':'Na tem območju ni postaj.'}</li>`;
+  $('list-old').innerHTML=old.map(entryHtml).join('');
+  $('list-stale').hidden=!old.length;$('stale-count').textContent=String(old.length);
   if(focused)listItems.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
 }
 listItems.addEventListener('click',event=>{
@@ -839,10 +848,12 @@ function renderResults() {
     .sort((a,b)=>Number(!fold(a.title).startsWith(query))-Number(!fold(b.title).startsWith(query))||a.title.localeCompare(b.title,'sl')).slice(0,8):[];
   active=Math.min(active,Math.max(0,matches.length-1));
   results.hidden=!query;search.setAttribute('aria-expanded',String(Boolean(query)));
+  // Everything measured at the location, unlike the list.
+  const every=(row:ListRow)=>[row,...row.extras.map(item=>item.row)];
   results.innerHTML=matches.length?matches.map((row,i)=>`<li id="search-${i}" role="option" aria-selected="${i===active}" data-id="${escape(row.id)}" class="flex cursor-pointer items-center gap-2 px-3 py-2 ${i===active?'bg-zinc-100':''}">
-    <span class="flex shrink-0 items-center">${row.icon}</span>
+    <span class="flex shrink-0 items-center">${every(row).map(({icon})=>icon).join('')}</span>
     <span class="min-w-0 flex-1 truncate">${escape(row.title)} <span class="text-xs text-zinc-500">${escape(row.group)}</span></span>
-    <span class="shrink-0 text-xs text-zinc-500 tabular-nums">${row.value}</span></li>`).join('')
+    <span class="shrink-0 text-xs text-zinc-500 tabular-nums">${every(row).map(({value})=>value).filter(Boolean).join('<br>')}</span></li>`).join('')
     :'<li class="px-3 py-2 text-zinc-500">Ni zadetkov.</li>';
   if(matches.length)search.setAttribute('aria-activedescendant',`search-${active}`);else search.removeAttribute('aria-activedescendant');
 }

@@ -48,9 +48,14 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     <a href="/relief.txt" target="_blank" rel="noopener">Relief · Mapzen</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
   </div>
   <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
-    <div class="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-3 text-sm"><strong id="count"></strong><select id="sort" aria-label="Razvrsti" class="min-h-11 text-brand"><option value="type">Po vrsti</option><option value="name">Po imenu</option><option value="wind">Najmočnejši veter</option><option value="snow">Največ snega</option></select></div>
     <button id="area-clear" hidden class="mx-3 my-2 min-h-10 cursor-pointer rounded-full bg-brand/10 px-4 font-medium text-brand-dark hover:bg-brand/20">Počisti izbor ×</button>
-    <ul id="list-items"></ul>
+    <div id="list-items">
+      <ul id="list-fresh"></ul>
+      <details id="list-stale" hidden class="border-t border-zinc-200">
+        <summary class="cursor-pointer px-3 py-3 text-sm text-zinc-600 hover:bg-zinc-50">Brez svežih podatkov (<span id="stale-count"></span>)</summary>
+        <ul id="list-old"></ul>
+      </details>
+    </div>
   </aside>
   <!-- Search box with its results below; on desktop over the drawer. -->
   <div id="search-box" class="absolute inset-x-2 top-16 z-[650] hidden md:z-[1100] flex-col gap-1 group-data-[search]:flex md:left-auto md:w-80">

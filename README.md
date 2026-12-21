@@ -2,7 +2,7 @@
 
 Vremenska mreža za outdoor: paragliding weather for Slovenia. Live at https://agregator.app/ (`site` in `astro.config.mjs`).
 
-- `/`: wind, webcams and snow on one map. Tap a location for measurements, charts and cameras. The sortable list follows the viewport. Enable **Plazovi** on the map to see avalanche danger and tap a shaded region for its bulletin.
+- `/`: wind, webcams and snow on one map. Tap a location for measurements, charts and cameras. The list follows the viewport and lists snow (deepest first), wind (strongest first), cameras and avalanche regions; stations without recent readings are collapsed at the bottom. Enable **Plazovi** on the map to see avalanche danger and tap a shaded region for its bulletin.
 - `/napoved/`: ARSO and Zaladin forecasts, sounding, thermals, radar.
 
 Astro + Tailwind + Cloudflare Workers. The Worker (`src/worker.ts`) fetches and caches all sources, so every user shares one copy and providers get few requests.
