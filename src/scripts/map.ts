@@ -190,13 +190,14 @@ async function snowItems() {
   const flake='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-sky-600" aria-hidden="true"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>';
   // Hide known zero readings without treating an offline sensor as zero.
   return data.filter(({depth,newSnow})=>depth?.value!==0||(newSnow?.value??0)>0).map((station):Item=>{
+    const geo=station.provider==='geosphere';
     const {depth:d,newSnow:n}=station;
     const pill=`<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-sky-600" aria-hidden="true"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></svg>`
       +(d?`<span>${d.value}<span class="font-normal text-zinc-500"> cm</span></span>`:'')
       +(n?.value?`<span class="text-sky-600">+${n.value}${d?'':'<span class="font-normal"> cm</span>'}</span>`:'');
     const name=`${station.name} · ${snowBars.filter(bar=>station[bar.key]).map(bar=>`${bar.title.toLowerCase()} ${amount(station[bar.key],bar.unit)}`).join(' · ')||'Ni podatkov'}`;
     const {depth,newSnow}=station,at=depth?.at??newSnow?.at;
-    const expired=!latest?.data||!at||Date.now()-Date.parse(at)>86400000;
+    const expired=!latest?.data||!at||Date.now()-Date.parse(at)>(geo?3600000:86400000);
     const row={elevation:station.elevation,snow:d?.value,fade:expired,group:'Snežna odeja',title:station.name,sub:at?(expired?'Zastarelo · ':'')+date(at):'Ni podatkov',icon:flake,
       value:`${depth?`${depth.value}<span class="font-normal text-zinc-500"> cm</span>`:''}${newSnow?.value?` <span class="text-sky-600">+${newSnow.value}</span>`:''}`};
     return {row,marker:overlayMarker(station.location,(expired?'opacity-50 ':'')+'flex items-center gap-1 rounded-full px-1 text-sm leading-6 font-semibold tabular-nums whitespace-nowrap text-zinc-900',pill,name,(marker,isExtra)=>{
@@ -205,16 +206,20 @@ async function snowItems() {
         return `<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm ${bar.color}"></span>${bar.title}</th>
           <td class="py-1 font-semibold tabular-nums">${amount(reading,bar.unit)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${reading?date(reading.at):''}</td></tr>`;
       }).join('');
-      const card=openCard(marker,station.name,`${arsoLink('https://vreme.arso.gov.si/sneg/tabela')} · sneg${altitude(station)} · ${row.sub}`,
+      const provider=geo?'<a href="https://data.hub.geosphere.at/dataset/klima-v2-10min" target="_blank" rel="noopener noreferrer" class="underline">GeoSphere Austria</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" class="underline">CC BY 4.0</a>':arsoLink('https://vreme.arso.gov.si/sneg/tabela');
+      const card=openCard(marker,station.name,`${provider} · sneg${altitude(station)} · ${row.sub}`,
         `<div class="py-1"><table class="w-full text-sm"><tbody class="[&>tr]:border-b [&>tr]:border-zinc-100 [&>tr:last-child]:border-0">${rows}</tbody></table></div>
-        <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,'arso',isExtra);
+        <div data-snow-history class="my-3 text-sm text-zinc-500">Nalaganje zgodovine …</div>`,geo?null:'arso',isExtra);
       const table=card.querySelector('tbody')!;
       if(!isExtra||!selected?.temperature){
-        void source<Record<string,Reading>>('temperatures').then(({data})=>{
-          const reading=data?.[station.location.map(n=>n.toFixed(4)).join(',')];
+        const showTemperature=(reading?:Reading)=>{
           if(!reading)return;
           table.insertAdjacentHTML('beforeend',`<tr><th class="py-1 pr-3 text-left font-normal text-zinc-500"><span class="mr-1.5 inline-block size-2.5 rounded-sm bg-orange-600"></span>Temperatura</th>
             <td class="py-1 font-semibold tabular-nums">${celsius(reading.value)}</td><td class="py-1 pl-3 text-right text-xs text-zinc-500">${date(reading.at)}</td></tr>`);
+        };
+        if(geo)showTemperature(station.temperature);
+        else void source<Record<string,Reading>>('temperatures').then(({data})=>{
+          showTemperature(data?.[station.location.map(n=>n.toFixed(4)).join(',')]);
         }).catch(()=>{/* The snow readings still work without the temperature feed. */});
       }
       void snowChart(card.querySelector<HTMLElement>('[data-snow-history]')!,station);
@@ -447,6 +452,12 @@ function freeArea() {
   return wide.matches
     ?{left:list.offsetWidth,right:width-(page.dataset.drawer?panel.offsetWidth:0),top:header.offsetHeight,bottom:height}
     :{left:0,right:width,top:header.offsetHeight,bottom:height};
+}
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-zoom]')){
+  button.addEventListener('click',()=>{
+    const {left,right,top,bottom}=freeArea();
+    map.zoomAt({x:(left+right)/2,y:(top+bottom)/2},Number(button.dataset.zoom));
+  });
 }
 function placePanel() {
   setPanel(true);

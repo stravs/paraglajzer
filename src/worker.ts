@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type SnowStation, type Station } from './lib/sources';
 import { regionalCharts, type JadralciRun } from './lib/jadralci';
 import { snowArchive, snowObservations, type TemperatureRanges, snowDates, recordSnow, type SnowDepths, type SnowLog, type SnowClimate } from './lib/snow-history';
+import { loiblArchive, loiblName, loiblObservations, type LoiblReport } from './lib/loibl';
 import { addReadings, fakeTrail, type Trail } from './lib/trail';
 
 // Set by astro.config.mjs from FAKE_DATA=1 (dev only): the map's history is made up from the current readings.
@@ -38,7 +39,7 @@ export class SourceCache extends DurableObject<Env> {
     // All station listings in one request; each provider is still checked on its own schedule.
     // Cron (scheduled below): wait for the due providers, so the map's history has no gaps.
     if (key === 'refresh') {
-      await Promise.all([...stationKeys,'snow'].map(k => this.cached(k, sourceFor(k)!)));
+      await Promise.all([...stationKeys.map(k => this.cached(k,sourceFor(k)!)),this.cached('snow',sourceFor('snow')!),this.loibl()]);
       return new Response(null, {status:204});
     }
     if (key === 'stations') {
@@ -58,6 +59,20 @@ export class SourceCache extends DurableObject<Env> {
       }
       const checkedAt = Math.max(...entries.map(entry => entry.checkedAt));
       return Response.json({data, fetchedAt:checkedAt, checkedAt, nextCheck, error:null}, {headers:cacheUntil(nextCheck)});
+    }
+    if (key==='snow') {
+      const [arso,local]=await Promise.all([this.cached('snow',sourceFor('snow')!),this.listing('loibl',loiblObservations(Date.now()))]);
+      const station=(local.data as LoiblReport|null)?.station;
+      const data=arso.data as SnowStation[]|null;
+      const nextCheck=Math.min(arso.nextCheck,local.nextCheck);
+      return Response.json({...view(arso),data:station?[...(data??[]),station]:data,nextCheck},{headers:cacheUntil(nextCheck)});
+    }
+    if (key==='snow-history:'+loiblName) {
+      const [archive,local]=await Promise.all([this.cached(key,loiblArchive(Date.now())),this.loibl()]);
+      const climate=archive.data as SnowClimate|null;
+      const ranges={...(local.data as LoiblReport|null)?.ranges,...climate?.ranges};
+      const nextCheck=Math.min(archive.nextCheck,local.nextCheck);
+      return Response.json({...view(archive),data:climate?.depths??null,ranges,nextCheck},{headers:cacheUntil(nextCheck)});
     }
     if (key.startsWith('snow-history:')) {
       const name=key.slice('snow-history:'.length);
@@ -129,17 +144,21 @@ export class SourceCache extends DurableObject<Env> {
     }
     return Response.json(view(entry), {headers:cacheUntil(entry.nextCheck)});
   }
+  private loibl(){
+    return this.cached('loibl',loiblObservations(Date.now()));
+  }
   // Pages get the stored listings at once; due providers are checked in the background (Skytech takes
   // 4–10 s), so a page load never waits on one. A listing being checked says nextCheck in 15 s, so the page
   // asks again once the check is likely done. Only the very first load, with nothing stored, waits.
   private listings(): Promise<Snapshot[]> {
-    return Promise.all(stationKeys.map(async k => {
-      const previous = await this.ctx.storage.get<Snapshot>(k);
-      if (!previous) return this.cached(k, sourceFor(k)!);
-      if (Date.now() < previous.nextCheck) return previous;
-      this.ctx.waitUntil(this.cached(k, sourceFor(k)!));
-      return {...previous, nextCheck: Date.now() + 15000};
-    }));
+    return Promise.all(stationKeys.map(k=>this.listing(k,sourceFor(k)!)));
+  }
+  private async listing(key:string,source:Source):Promise<Snapshot>{
+    const previous=await this.ctx.storage.get<Snapshot>(key);
+    if(!previous)return this.cached(key,source);
+    if(Date.now()<previous.nextCheck)return previous;
+    this.ctx.waitUntil(this.cached(key,source));
+    return {...previous,nextCheck:Date.now()+15000};
   }
   // Concurrent requests for a source share one in-flight check.
   private cached(key: string, source: Source, force = false): Promise<Snapshot> {

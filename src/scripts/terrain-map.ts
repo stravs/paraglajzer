@@ -141,6 +141,11 @@ export class TerrainMap {
     this.set(unproject(innerWidth-to.x,innerHeight-to.y,anchor,zoom),zoom);
     this.move();
   }
+  zoomAt(point:Point,delta:number){
+    this.stop();
+    this.shift(point,point,delta);
+    this.finish();
+  }
   easeTo({center,zoom,offset}:{center:Position;zoom:number;offset:Position}){
     this.stop();
     const target=unproject(innerWidth/2-offset[0],innerHeight/2-offset[1],world(...center),zoom);
@@ -192,8 +197,7 @@ export class TerrainMap {
     },{passive:false});
     root.addEventListener('dblclick',e=>{
       if((e.target as Element).closest('.map-marker'))return;
-      this.shift(point(e),point(e),e.shiftKey?-1:1);
-      this.finish();
+      this.zoomAt(point(e),e.shiftKey?-1:1);
     });
     root.addEventListener('keydown',e=>{
       if(e.target!==root)return;

@@ -255,7 +255,7 @@ export function parseWebcams(body:string):Record<string,WebcamFrame> {
 export const snowUrl = 'https://vreme.arso.gov.si/api/1.0/snow_geojson/';
 // Value in cm; hours: the period it covers (new snow only); at: observation time.
 export interface Reading { value: number; hours?: number; at: string; }
-export interface SnowStation { elevation?:number; name: string; location: [number, number]; newSnow: Reading | null; depth: Reading | null; }
+export interface SnowStation { provider?:'geosphere'; temperature?:Reading; elevation?:number; name: string; location: [number, number]; newSnow: Reading | null; depth: Reading | null; }
 export function parseSnow(body: string): SnowStation[] {
   const data = JSON.parse(body);
   if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) throw new Error('Snow table missing');

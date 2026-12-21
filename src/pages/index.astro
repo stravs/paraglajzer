@@ -68,9 +68,26 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
         <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
       </button>
   </div>
-  <button id="area-start" type="button" hidden aria-label="Izberi območje" title="Izberi območje" class="absolute right-2.5 bottom-2.5 z-[625] md:right-[calc(var(--drawer,0px)+10px)] md:bottom-4 md:transition-[right] md:duration-300 group-has-[dialog[open]]:invisible grid size-11 cursor-pointer place-items-center rounded-full bg-white text-brand shadow-lg ring-1 ring-black/10 hover:bg-zinc-50 group-data-[mode=list]:hidden">
+  <div class="absolute right-2.5 bottom-2.5 z-[625] md:right-[calc(var(--drawer,0px)+10px)] md:bottom-4 md:transition-[right] md:duration-300 group-has-[dialog[open]]:invisible flex flex-col gap-2 max-md:group-data-[mode=list]:hidden">
+    <label title="Plazovi" class="relative grid size-11 place-items-center rounded-md has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand">
+      <input id="avalanche-toggle" type="checkbox" aria-label="Nevarnost plazov" autocomplete="off" class="peer absolute inset-0 size-full cursor-pointer opacity-0" />
+      <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" class="pointer-events-none fill-[#ffda19] text-[#141414] drop-shadow-md peer-hover:brightness-110 peer-checked:fill-[#141414] peer-checked:text-[#ffda19]">
+        <path d="M21.5 5.5a2.9 2.9 0 0 1 5 0l19 33a2.9 2.9 0 0 1-2.5 4.3H5a2.9 2.9 0 0 1-2.5-4.3Z" stroke="currentColor" stroke-width="3"/>
+        <g fill="currentColor">
+          <path d="M8.5 38 18 21.5C20 29 24 33 31 38Z"/>
+          <path d="M20 18c3 5.4 6 8.3 10.1 9.6a3 3 0 0 1 4.1 3.2 3.6 3.6 0 1 1-3.5 5.6C25 32.2 21.2 26.4 20 18Z"/>
+          <circle cx="24" cy="16.5" r="1.5"/><circle cx="28" cy="22.5" r="2.1"/>
+        </g>
+      </svg>
+    </label>
+    <button id="area-start" type="button" hidden aria-label="Izberi območje" title="Izberi območje" class="grid size-11 group-data-[mode=list]:hidden cursor-pointer place-items-center rounded-full bg-white text-brand shadow-lg ring-1 ring-black/10 hover:bg-zinc-50">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
     </button>
+    <div class="hidden flex-col divide-y divide-zinc-200 overflow-hidden rounded-full bg-white text-2xl text-brand shadow-lg ring-1 ring-black/10 md:flex group-data-[mode=list]:hidden">
+      <button type="button" data-zoom="1" aria-label="Povečaj zemljevid" title="Povečaj zemljevid" class="size-11 cursor-pointer hover:bg-zinc-50 focus-visible:outline-offset-[-4px]">+</button>
+      <button type="button" data-zoom="-1" aria-label="Pomanjšaj zemljevid" title="Pomanjšaj zemljevid" class="size-11 cursor-pointer hover:bg-zinc-50 focus-visible:outline-offset-[-4px]">−</button>
+    </div>
+  </div>
   <dialog id="area-dialog" aria-label="Izberi območje" class="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none touch-none overflow-hidden bg-transparent select-none backdrop:bg-transparent">
     <div id="area-frame" class="absolute cursor-move rounded-sm border-2 border-white shadow-[0_0_0_100vmax_rgb(9_24_19/0.55)] ring-1 ring-black/20">
       <button type="button" data-handle="move" aria-label="Premakni izbor" class="absolute inset-0 size-full cursor-move"></button>
@@ -91,12 +108,6 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
       <button type="button" id="area-apply" aria-live="polite" class="min-h-11 min-w-36 cursor-pointer rounded-full bg-brand px-5 font-semibold text-white shadow-lg ring-1 ring-white/40 disabled:cursor-default disabled:bg-zinc-600"></button>
     </div>
   </dialog>
-  <div class="group-has-[dialog[open]]:invisible absolute top-24 left-[calc(var(--list,0px)+10px)] z-[590] rounded-xl bg-white/95 text-xs shadow-sm">
-    <label class="flex min-h-10 cursor-pointer items-center gap-2 px-3 font-semibold text-brand-dark">
-      <input id="avalanche-toggle" type="checkbox" aria-label="Nevarnost plazov" autocomplete="off" class="size-4 cursor-pointer accent-brand" />
-      Plazovi
-    </label>
-  </div>
   <!-- Panel for whatever was tapped (a station, webcam or snow station): bottom sheet on phones (slides up); on
        desktop a drawer on the right under the header (slides in). Closed = invisible, faded and moved off; see
        setPanel in map.ts. The phone sheet has two heights (data-sheet, map.ts "Phone sheet"): peek (45 %, the map

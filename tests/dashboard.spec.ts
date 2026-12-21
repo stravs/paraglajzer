@@ -339,6 +339,7 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   const data=[
     {name:'Kredarica',location:[46.3794,13.8539],depth:{value:120,at},newSnow:{value:15,hours:24,at}},
     {name:'Ljubljana',location:[46.0658,14.5172],depth:{value:0,at},newSnow:{value:0,hours:12,at}},
+    {name:'Loibl Tunnel',provider:'geosphere',location:[46.44389,14.24917],depth:{value:0,at},newSnow:null},
     {name:'Vogel',location:[46.2639,13.8456],depth:null,newSnow:null},
   ];
   await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data,fetchedAt:now,checkedAt:now,nextCheck:now+1800000,error:null}}));
@@ -349,6 +350,8 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await expect(kredarica.locator('span').first()).not.toHaveCSS('display','none');
   await expect(page.locator('button[title="Vogel · Ni podatkov"]')).toBeAttached();
   await expect(page.locator('button[title^="Ljubljana · novi sneg"]')).toHaveCount(0);
+  await expect(page.locator('button[title^="Loibl Tunnel ·"]')).toHaveCount(0);
+  await expect(page.locator('#list-items')).not.toContainText('Loibl Tunnel');
   // A tap opens both readings with their times in the panel.
   expect(histories).toBe(0);
   await kredarica.dispatchEvent('click');
@@ -405,7 +408,7 @@ test('Zemljevid: disabling avalanche reports ignores pending requests and a fail
   await toggle.uncheck();
   release();
   await expect(page.locator('#avalanche-status')).toBeEmpty();
-  await toggle.check();
+  await toggle.click(); // A fast 502 can reset the checkbox before check() returns.
   await expect(page.locator('#avalanche-status')).toHaveText('Plazovno poročilo ni na voljo.');
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeEnabled();
@@ -542,6 +545,9 @@ test('Zemljevid: crop stations, sort the selected list and clear the area',async
   const dialog=page.locator('#area-dialog'),apply=page.locator('#area-apply');
   const crop=(await page.locator('#area-start').boundingBox())!;
   expect(crop.x+crop.width).toBeGreaterThan(370);
+  const avalanche=(await page.locator("#avalanche-toggle").boundingBox())!;
+  expect(avalanche.x).toBe(crop.x);
+  expect(avalanche.y+avalanche.height).toBeLessThan(crop.y);
   await page.locator('#area-start').click();
   await expect(dialog).toBeVisible();
   const frame=page.locator('#area-frame'),before=(await frame.boundingBox())!;
@@ -682,4 +688,22 @@ test('Zemljevid: group within 1 km, switch readings and separate on zoom',async(
   await expect(page.locator('.map-marker[title^="Jug"]')).toBeVisible();
   await expect(page.locator('button[title^="Sedlo ·"]')).toBeVisible();
   await expect(card).toHaveCount(0);
+});
+
+test('Zemljevid: zoom buttons work on desktop and stay hidden on phones',async({page})=>{
+  await page.setViewportSize({width:1280,height:800});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.25,46.39],zoom:11})));
+  await page.goto(base);
+  await expect(page.locator('#area-start')).toBeVisible();
+  const crop=(await page.locator('#area-start').boundingBox())!;
+  const plus=(await page.locator('[data-zoom="1"]').boundingBox())!;
+  expect(plus.y).toBeGreaterThan(crop.y+crop.height);
+  const zoom=()=>page.evaluate(()=>JSON.parse(localStorage.mapView).zoom);
+  await page.getByRole('button',{name:'Povečaj zemljevid'}).click();
+  await expect.poll(zoom).toBe(12);
+  await page.getByRole('button',{name:'Pomanjšaj zemljevid'}).click();
+  await expect.poll(zoom).toBe(11);
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.locator('[data-zoom]:visible')).toHaveCount(0);
+  await expect(page.locator('#area-start')).toBeVisible();
 });
