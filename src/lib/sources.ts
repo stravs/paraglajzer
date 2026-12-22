@@ -301,6 +301,41 @@ export function parseSnow(body: string): SnowStation[] {
   if (!stations.length) throw new Error('Snow table missing');
   return stations;
 }
+// The observer table includes evening measurements missing from the GeoJSON.
+// Section timestamps are UTC; the visible headings are local time.
+export type SnowReport = Pick<SnowStation,'name'|'depth'|'newSnow'>;
+export const snowTable: Source = {
+  url:'https://meteo.arso.gov.si/uploads/probase/www/observ/surface/text/sl/observation_si-snow_latest.html',
+  interval:43200, parse:parseSnowTable,
+};
+export function parseSnowTable(html:string):SnowReport[]{
+  const reports:SnowReport[]=[];
+  for(const [,day,time,rows] of html.matchAll(/<div class="(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\.0">\s*<table\b[^>]*>([\s\S]*?)<\/table>/g)){
+    const at=new Date(`${day}T${time}Z`).toISOString();
+    for(const [,row] of rows.matchAll(/<tr>([\s\S]*?)<\/tr>/g)){
+      const [name,,fresh,total]=Array.from(row.matchAll(/<td\b[^>]*>([^<]*)<\/td>/g),cell=>cell[1].trim());
+      const depth=total?.match(/^(\d+) cm$/), snow=fresh?.match(/^(\d+) cm\s*\/\s*(\d+) h$/);
+      if(!name||(!depth&&!snow))continue;
+      reports.push({name,depth:depth?{value:Number(depth[1]),at}:null,
+        newSnow:snow?{value:Number(snow[1]),hours:Number(snow[2]),at}:null});
+    }
+  }
+  if(!reports.length)throw new Error('No snow observations in ARSO table');
+  return reports;
+}
+
+export function mergeSnow(stations:SnowStation[],reports:SnowReport[]):SnowStation[]{
+  // Keep both fields from one observation: the map displays a single timestamp.
+  const at=(report:SnowReport)=>(report.depth??report.newSnow)?.at??'';
+  return stations.map(station=>{
+    let latest:SnowReport=station;
+    for(const report of reports){
+      if(report.name===station.name && at(report)>at(latest))latest=report;
+    }
+    return latest===station?station:{...station,...latest};
+  });
+}
+
 // Avalanche bulletins as CAAMLv6 JSON, from the EAWS platforms: ARSO (in Slovenian) and the services of the
 // bordering regions, Carinthia, Styria and Friuli Venezia Giulia (in English; none offers Slovenian). Each is
 // published once a day at about 17:00. A bulletin covers a group of regions with the same danger; regions in no

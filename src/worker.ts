@@ -1,6 +1,6 @@
 import { handle } from '@astrojs/cloudflare/handler';
 import { DurableObject } from 'cloudflare:workers';
-import { sourceFor, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type SnowStation, type Station } from './lib/sources';
+import { sourceFor, snowTable, mergeSnow, layers, keepMissing, stationKeys, clockSkew, type Frame, type Source, type SnowReport, type SnowStation, type Station } from './lib/sources';
 import { regionalCharts, type JadralciRun } from './lib/jadralci';
 import { snowArchive, snowObservations, type TemperatureRanges, snowDates, recordSnow, type SnowDepths, type SnowLog, type SnowClimate } from './lib/snow-history';
 import { loiblArchive, loiblName, loiblObservations, type LoiblReport } from './lib/loibl';
@@ -222,10 +222,15 @@ export class SourceCache extends DurableObject<Env> {
         entry={data,fetchedAt:now,checkedAt:now,nextCheck:due(source,data,now),error:null,failures:0,
           etag:response.headers.get('ETag') || undefined,modified:response.headers.get('Last-Modified') || undefined,contentType};
         if (source.stations) await this.record(key,data as Station[]);
-        if (key==='snow') {
-          const log=await this.ctx.storage.get<SnowLog>('snow-log')??{};
-          await this.ctx.storage.put('snow-log',recordSnow(log,data as SnowStation[],now));
-        }
+      }
+      if (key==='snow') {
+        // Check the observer table on the same schedule, even when GeoJSON returns 304.
+        const table=await this.cached('snow-table',snowTable,true);
+        const stations=mergeSnow(entry.data as SnowStation[],(table.data??[]) as SnowReport[]);
+        entry.data=stations;
+        entry.nextCheck=due(source,stations,now);
+        const log=await this.ctx.storage.get<SnowLog>('snow-log')??{};
+        await this.ctx.storage.put('snow-log',recordSnow(log,stations,now));
       }
       await this.ctx.storage.put(key,entry);
       return entry;
