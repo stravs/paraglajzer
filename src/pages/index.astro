@@ -20,13 +20,13 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     <link rel="preload" href="/api/source?key=stations" as="fetch" crossorigin fetchpriority="high" />
     <link rel="preload" href="/relief.webp" as="image" />
   </Fragment>
-  <!-- Header bar with the logo. Its search button opens the search box below it (data-search on #map-page): full
+  <!-- Corner controls. Its search button opens the search box below it (data-search on #map-page): full
        width on phones, under the button on desktop. -->
   <!-- data-drawer (map.ts, setPanel): the open drawer's kind. On desktop it sets --drawer to the drawer's width, and the
        controls below move left by it so the drawer doesn't cover them.
        The list overlays the map without resizing it: always open on desktop, a switch on phones (data-mode). -->
-  <div id="map-page" class="group contents md:data-[drawer=wind]:[--drawer:560px] md:data-[drawer=card]:[--drawer:24rem] md:[--list:20rem]">
-  <Header page="Zemljevid" class="absolute inset-x-0 top-0 z-[700] shadow-md">
+  <div id="map-page" class="group contents md:data-[drawer]:[--drawer:560px] md:[--list:20rem]">
+  <Header page="Zemljevid" class="absolute inset-x-0 top-0 z-[700]">
     <button id="search-toggle" type="button" aria-expanded="false" aria-controls="search-box" class="grid size-10 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15" aria-label="Išči" title="Išči"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </Header>
   <div id="overview" class="absolute inset-0 overflow-hidden bg-[#eff1e3]">
@@ -47,6 +47,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
   <div class="absolute top-14 right-0 z-10 rounded-bl bg-white/80 px-1 text-[10px] text-zinc-600 md:right-[var(--drawer,0px)]">
     <a href="/relief.txt" target="_blank" rel="noopener">Relief · Mapzen</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
   </div>
+  <div aria-hidden="true" class="absolute top-0 left-0 z-[610] hidden h-14 w-80 border-r border-zinc-200 bg-white md:block"></div>
   <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
     <button id="area-clear" hidden class="mx-3 my-2 min-h-10 cursor-pointer rounded-full bg-brand/10 px-4 font-medium text-brand-dark hover:bg-brand/20">Počisti izbor ×</button>
     <div id="list-items">
@@ -65,7 +66,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     </div>
     <ul id="search-results" role="listbox" aria-label="Zadetki" hidden class="max-h-[50dvh] overflow-y-auto rounded-xl bg-white py-1 shadow-md md:max-h-80"></ul>
   </div>
-  <div class="group-has-[dialog[open]]:invisible absolute inset-x-2 bottom-2.5 z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
+  <div class="group-has-[dialog[open]]:invisible absolute inset-x-2 bottom-[calc(0.625rem+env(safe-area-inset-bottom))] z-[620] mx-auto flex max-w-md flex-col gap-2 md:right-[calc(var(--drawer,0px)+0.5rem)] md:left-[calc(var(--list,0px)+0.5rem)] md:bottom-4 md:transition-[right] md:duration-300">
     <p id="avalanche-status" role="status" class="mx-auto w-fit rounded bg-white/95 px-2 py-1 text-xs text-zinc-800 empty:hidden"></p>
     <p id="saved-status" role="status" class="mx-auto w-fit rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950 empty:hidden"></p>
     <p id="map-status" role="status" class="mx-auto w-fit rounded bg-white/90 px-2 py-1 text-xs text-zinc-600 empty:hidden">Nalaganje…</p>
@@ -74,7 +75,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
         <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
       </button>
   </div>
-  <div class="absolute right-2.5 bottom-2.5 z-[625] md:right-[calc(var(--drawer,0px)+10px)] md:bottom-4 md:transition-[right] md:duration-300 group-has-[dialog[open]]:invisible flex flex-col gap-2 max-md:group-data-[mode=list]:hidden">
+  <div class="absolute right-4 bottom-[calc(0.625rem+env(safe-area-inset-bottom))] z-[625] md:right-[calc(var(--drawer,0px)+10px)] md:bottom-4 md:transition-[right] md:duration-300 group-has-[dialog[open]]:invisible flex flex-col gap-3 md:gap-2 max-md:group-data-[mode=list]:hidden">
     <label title="Plazovi" class="relative grid size-11 place-items-center rounded-md has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand">
       <input id="avalanche-toggle" type="checkbox" aria-label="Nevarnost plazov" autocomplete="off" class="peer absolute inset-0 size-full cursor-pointer opacity-0" />
       <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" class="pointer-events-none fill-[#ffda19] text-[#141414] drop-shadow-md peer-hover:brightness-110 peer-checked:fill-[#141414] peer-checked:text-[#ffda19]">

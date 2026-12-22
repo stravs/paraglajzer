@@ -476,8 +476,6 @@ function showContent(next:'wind'|'card') {
   kind=next;
   $('site-meta').hidden=kind!=='card';
   $('site-wind').hidden=kind!=='wind';$('site-card').hidden=kind!=='card';
-  // Wind graphs need the width; a webcam or snow card is narrower (same widths as --drawer in index.astro).
-  panel.classList.toggle('md:w-[560px]',kind==='wind');panel.classList.toggle('md:w-96',kind==='card');
 }
 
 const list=$('list'),header=document.querySelector('header')!;
