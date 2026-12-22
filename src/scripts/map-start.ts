@@ -41,7 +41,8 @@ function render(){
   $('list-fresh').innerHTML=rows.join('')||'<li class="p-3 text-zinc-600">Ni meritev.</li>';
 }
 function setMode(list:boolean){
-  page.dataset.mode=list?'list':'map';
+  // On desktop the list is always open beside the map.
+  page.dataset.mode=list&&innerWidth<768?'list':'map';
   if(!list){page.removeAttribute('data-search');search.value='';$('search-toggle').setAttribute('aria-expanded','false');}
   render();
 }

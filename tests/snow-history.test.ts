@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { todayTemperatures,parseSnowHistory,recordSnow,snowArchive,snowDates } from '../src/lib/snow-history.ts';
+import { recentTemperatures,parseSnowHistory,recordSnow,snowArchive,snowDates } from '../src/lib/snow-history.ts';
 
 test('daily depth is the Sneg column, excluding precipitation, blanks and climate normals',()=>{
   const text=`  Datum     Tpovp  Tpovp_ref  Tmin  Tmin_ref  Tmaks  Tmaks_ref   Pad  Sneg   Sref  SOTr  SORf   Glob
@@ -35,7 +35,7 @@ test('local snow log keeps 30 calendar days across DST, preserves zero and drops
   assert.deepEqual(data,{'2026-03-01':{Godnje:1},'2026-03-30':{Godnje:0}});
 });
 
-test('today uses Ljubljana midnight, valid readings through now and the requested station',()=>{
+test('recent temperatures use Ljubljana midnight, valid readings through now and the requested station',()=>{
   const now=Date.parse('2026-07-14T01:00Z');
   const timeline=[
     {valid:'2026-07-13T21:59Z',t:'-10'},
@@ -44,8 +44,15 @@ test('today uses Ljubljana midnight, valid readings through now and the requeste
     {valid:'2026-07-14T00:50Z',t:''},
     {valid:'2026-07-14T01:10Z',t:'10'},
   ];
-  const body=JSON.stringify({features:[{properties:{title:'Kanin',days:[{date:'2026-07-14',timeline}]}}]});
-  assert.deepEqual(todayTemperatures(body,'Kanin',now),{'2026-07-14':{min:-2.4,max:0,through:Date.parse('2026-07-14T00:40Z')}});
-  assert.deepEqual(todayTemperatures(body,'Kanin',now+86400000),{});
-  assert.throws(()=>todayTemperatures(body,'Kredarica',now));
+  const days=[
+    {date:'2026-07-14',timeline},
+    {date:'2026-07-13',timeline:[{valid:'2026-07-13T21:50Z',t:'0'},{valid:'2026-07-13T10:00Z',t:3.2}]},
+    {date:'2026-07-12',timeline:[{valid:'2026-07-12T12:00Z',t:''}]},
+  ];
+  const body=JSON.stringify({features:[{properties:{title:'Kanin',days}}]});
+  assert.deepEqual(recentTemperatures(body,'Kanin',now),{
+    '2026-07-14':{min:-2.4,max:0,through:Date.parse('2026-07-14T00:40Z')},
+    '2026-07-13':{min:0,max:3.2,through:Date.parse('2026-07-13T21:50Z')},
+  });
+  assert.throws(()=>recentTemperatures(body,'Kredarica',now));
 });

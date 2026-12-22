@@ -9,7 +9,8 @@ export function areaSelection(map:TerrainMap,count:(bounds:Bounds)=>number,apply
   const start=$('area-start'),confirm=$<HTMLButtonElement>('area-apply');
   const canvas=map.root;
   let rect:Rect;
-  const limits=()=>({left:24,top:82,right:canvas.clientWidth-24,bottom:canvas.clientHeight-94});
+  // Keep the frame off the list, which is always open on desktop.
+  const limits=()=>({left:24+(innerWidth<768?0:$('list').offsetWidth),top:82,right:canvas.clientWidth-24,bottom:canvas.clientHeight-94});
   const bounds=()=>new Bounds(map.unproject([rect.left,rect.bottom]),map.unproject([rect.right,rect.top]));
   function update(){
     if(!dialog.open)return;
@@ -22,7 +23,7 @@ export function areaSelection(map:TerrainMap,count:(bounds:Bounds)=>number,apply
   function open(x=canvas.clientWidth/2,y=canvas.clientHeight/2){
     map.stop();
     const area=limits();
-    const w=Math.min(area.right-area.left,canvas.clientWidth*0.68);
+    const w=Math.min(area.right-area.left,(canvas.clientWidth-area.left+24)*0.68);
     const h=Math.min(area.bottom-area.top,canvas.clientHeight*0.48);
     const left=clamp(x-w/2,area.left,area.right-w),top=clamp(y-h/2,area.top,area.bottom-h);
     rect={left,top,right:left+w,bottom:top+h};

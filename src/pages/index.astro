@@ -24,8 +24,8 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
        width on phones, under the button on desktop. -->
   <!-- data-drawer (map.ts, setPanel): the open drawer's kind. On desktop it sets --drawer to the drawer's width, and the
        controls below move left by it so the drawer doesn't cover them.
-       The list overlays the map without resizing it. -->
-  <div id="map-page" class="group contents md:data-[drawer=wind]:[--drawer:560px] md:data-[drawer=card]:[--drawer:24rem] md:data-[mode=list]:[--list:20rem]">
+       The list overlays the map without resizing it: always open on desktop, a switch on phones (data-mode). -->
+  <div id="map-page" class="group contents md:data-[drawer=wind]:[--drawer:560px] md:data-[drawer=card]:[--drawer:24rem] md:[--list:20rem]">
   <Header page="Zemljevid" class="absolute inset-x-0 top-0 z-[700] shadow-md">
     <button id="search-toggle" type="button" aria-expanded="false" aria-controls="search-box" class="grid size-10 place-items-center rounded-lg text-white/90 hover:bg-white/10 hover:text-white aria-expanded:bg-white/15" aria-label="Išči" title="Išči"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </Header>
@@ -47,7 +47,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
   <div class="absolute top-14 right-0 z-10 rounded-bl bg-white/80 px-1 text-[10px] text-zinc-600 md:right-[var(--drawer,0px)]">
     <a href="/relief.txt" target="_blank" rel="noopener">Relief · Mapzen</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
   </div>
-  <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
+  <aside id="list" aria-label="Seznam postaj" class="absolute inset-x-0 top-14 bottom-0 z-[610] hidden overflow-y-auto overscroll-contain bg-white pb-24 group-data-[mode=list]:block md:block md:right-auto md:w-80 md:border-r md:border-zinc-200 md:pb-4">
     <button id="area-clear" hidden class="mx-3 my-2 min-h-10 cursor-pointer rounded-full bg-brand/10 px-4 font-medium text-brand-dark hover:bg-brand/20">Počisti izbor ×</button>
     <div id="list-items">
       <ul id="list-fresh"></ul>
@@ -69,7 +69,7 @@ const website={'@context':'https://schema.org','@type':'WebSite',name:'Agregator
     <p id="avalanche-status" role="status" class="mx-auto w-fit rounded bg-white/95 px-2 py-1 text-xs text-zinc-800 empty:hidden"></p>
     <p id="saved-status" role="status" class="mx-auto w-fit rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-950 empty:hidden"></p>
     <p id="map-status" role="status" class="mx-auto w-fit rounded bg-white/90 px-2 py-1 text-xs text-zinc-600 empty:hidden">Nalaganje…</p>
-    <button id="mode-toggle" type="button" class="mx-auto flex min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark">
+    <button id="mode-toggle" type="button" class="mx-auto flex md:hidden min-h-11 w-40 items-center justify-center gap-2 rounded-full bg-brand px-5 font-semibold text-white shadow-lg hover:bg-brand-dark">
         <span class="contents group-data-[mode=list]:hidden"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Seznam</span>
         <span class="hidden group-data-[mode=list]:contents"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Zemljevid</span>
       </button>

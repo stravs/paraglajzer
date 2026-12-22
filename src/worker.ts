@@ -39,6 +39,10 @@ export class SourceCache extends DurableObject<Env> {
     const key = new URL(request.url).searchParams.get('key') || '';
     // All station listings in one request; each provider is still checked on its own schedule.
     // Cron (scheduled below): wait for the due providers, so the map's history has no gaps.
+    if (key === 'refresh-snow') {
+      await this.cached('snow',sourceFor('snow')!);
+      return new Response(null,{status:204});
+    }
     if (key === 'refresh') {
       await Promise.all([...stationKeys.map(k => this.cached(k,sourceFor(k)!)),this.cached('snow',sourceFor('snow')!),this.loibl()]);
       return new Response(null, {status:204});
@@ -62,7 +66,10 @@ export class SourceCache extends DurableObject<Env> {
       return Response.json({data, fetchedAt:checkedAt, checkedAt, nextCheck, error:null}, {headers:cacheUntil(nextCheck)});
     }
     if (key==='snow') {
-      const [arso,local]=await Promise.all([this.cached('snow',sourceFor('snow')!),this.listing('loibl',loiblObservations(Date.now()))]);
+      const [arso,local]=await Promise.all([
+        this.cached('snow',sourceFor('snow')!),
+        this.listing('loibl',loiblObservations(Date.now()))
+      ]);
       const station=(local.data as LoiblReport|null)?.station;
       const data=arso.data as SnowStation[]|null;
       const nextCheck=Math.min(arso.nextCheck,local.nextCheck);
@@ -83,7 +90,7 @@ export class SourceCache extends DurableObject<Env> {
       const archive=snowArchive(name);
       const [report,recent]=await Promise.all([
         archive ? this.cached('climate-range:'+name,archive) : null,
-        this.cached('today-range:'+name,snowObservations(name)),
+        this.cached('recent-range:'+name,snowObservations(name)),
       ]);
       const published=report?.data as SnowClimate|null;
       const now=Date.now();
@@ -209,7 +216,8 @@ export class SourceCache extends DurableObject<Env> {
         }
         const contentType=response.headers.get('Content-Type') || '';
         if (source.image && !contentType.startsWith('image/')) throw new Error('Invalid image response');
-        const parsed=source.image ? await response.arrayBuffer() : source.parse!(await response.text(),skew);
+        const body=source.image?'':await response.text();
+        const parsed=source.image ? await response.arrayBuffer() : source.parse!(body,skew);
         const data=source.stations ? keepMissing(parsed as Station[],previous?.data) : parsed;
         entry={data,fetchedAt:now,checkedAt:now,nextCheck:due(source,data,now),error:null,failures:0,
           etag:response.headers.get('ETag') || undefined,modified:response.headers.get('Last-Modified') || undefined,contentType};
@@ -223,10 +231,12 @@ export class SourceCache extends DurableObject<Env> {
       return entry;
     } catch (error) {
       const failures=(previous?.failures || 0)+1;
+      // Preserve the publication window even after an HTTP failure. A cold cache
+      // still needs a first successful download outside the scheduled windows.
+      const retry=key==='snow'&&previous?.data ? due(source,[],now)
+        : now+Math.min(60*2**(failures-1),21600)*1000;
       const entry: Snapshot={...previous, data:previous?.data ?? null,fetchedAt:previous?.fetchedAt ?? null, checkedAt:now,
-        // Retry after 1, 2, 4, 8 … minutes (at most 6 h): a one-off slow response clears quickly, a provider
-        // that is down is still asked rarely. Retries only happen while someone has the app open.
-        nextCheck:Math.max(retryAt,now+Math.min(60*2**(failures-1),21600)*1000),
+        nextCheck:Math.max(retryAt,retry),
         failures,error:error instanceof Error ? error.message : 'Source unavailable'};
       await this.ctx.storage.put(key,entry);
       return entry;
@@ -262,7 +272,8 @@ export default {
   },
   // Every 10 min (wrangler.jsonc): check the station listings, so the map's history has no gaps while nobody
   // has the app open. Providers are still asked only when each listing is due.
-  async scheduled(_controller,env) {
-    await env.SOURCES.get(env.SOURCES.idFromName('shared-v1')).fetch('https://cache.internal/?key=refresh');
+  async scheduled(controller,env) {
+    const key=controller.cron==='*/10 * * * *'?'refresh':'refresh-snow';
+    await env.SOURCES.get(env.SOURCES.idFromName('shared-v1')).fetch('https://cache.internal/?key='+key);
   },
 } satisfies ExportedHandler<Env>;

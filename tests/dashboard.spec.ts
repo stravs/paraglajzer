@@ -157,7 +157,7 @@ test('Zemljevid: phone list opens full height and preserves the viewport',async(
   await page.locator('#mode-toggle').click();
   await expect(page.locator('#geography')).toHaveAttribute('viewBox',view!);
 });
-test('Zemljevid: toggling the list and opening a marker preserve map position',async({page})=>{
+test('Zemljevid: opening a marker preserves map position',async({page})=>{
   await page.setViewportSize({width:1280,height:800});
   // Zoomed in on the home sites, so far stations are out of view (the desktop start view shows them all).
   await page.addInitScript(()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('mapView',JSON.stringify({center:[14.25,46.39],zoom:11}));}});
@@ -167,7 +167,6 @@ test('Zemljevid: toggling the list and opening a marker preserve map position',a
   await page.waitForTimeout(1000);
   const center=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mapView')??'null')?.center);
   const before=await center();
-  await page.locator('#mode-toggle').click();await page.locator('#mode-toggle').click();
   await peter.dispatchEvent('click');
   await expect(page.locator('#site-name')).toHaveText('Sv. Peter');
   await page.waitForTimeout(1000);
@@ -197,13 +196,38 @@ test('Zemljevid: phone sheet opens at peek height, the handle makes it full',asy
   await page.locator('#site-close').click();
   await expect(page.locator('#layers')).toHaveCount(0);
 });
-test('Zemljevid: optional desktop viewport list',async({page})=>{
+test('Zemljevid: the desktop list is always open beside the map',async({page})=>{
   await page.setViewportSize({width:1280,height:800});
   await page.goto(base);
+  await expect(page.locator('#list')).toBeVisible();
+  await expect(page.locator('#mode-toggle')).toBeHidden();
+  const row=page.locator('#list-items [data-id="vetr-peter"]');
+  await expect(row).toBeAttached({timeout:45000});
+  expect((await page.locator('#list').boundingBox())!.width).toBe(320);
+  await expect(page.locator('[data-zoom="1"]')).toBeVisible();
+  // A row opens its panel without moving the map or closing the list.
+  const view=await page.evaluate(()=>localStorage.mapView);
+  await row.dispatchEvent('click');
+  await expect(page.locator('#site-name')).toHaveText('Sv. Peter');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(()=>localStorage.mapView)).toBe(view);
+  await page.locator('#site-close').click();
+  // A cropped area narrows the list until it is cleared.
+  const rows=page.locator('#list-items button'),all=await rows.count();
+  await page.locator('#area-start').click();
+  await page.locator('[data-handle="nw"]').press('ArrowDown');
+  const count=Number((await page.locator('#area-apply').innerText()).match(/\d+/)?.[0]);
+  await page.locator('#area-apply').click();
+  await expect(rows).toHaveCount(count);
+  await page.locator('#area-clear').click();
+  await expect(rows).toHaveCount(all);
+  // Coming from the phone's list, a wider window goes back to map and list.
+  await page.setViewportSize({width:390,height:844});
   await expect(page.locator('#list')).toBeHidden();
   await page.locator('#mode-toggle').click();
-  await expect(page.locator('#list-items [data-id="vetr-peter"]')).toBeAttached({timeout:45000});
-  expect((await page.locator('#list').boundingBox())!.width).toBe(320);
+  await expect(page.locator('#list')).toBeVisible();
+  await page.setViewportSize({width:1280,height:800});
+  await expect(page.locator('[data-zoom="1"]')).toBeVisible();
 });
 test('Zemljevid: cameras within 100 m share the wind marker and remain searchable',async({page})=>{
   const cam=JSON.parse(readFileSync('public/webcams.json','utf8')).find((cam:{name:string})=>cam.name==='Krvavec');
@@ -360,8 +384,8 @@ test('Zemljevid: map shows ARSO stations with snow as pills (depth, new snow); a
   await expect(panel.locator('#site-name')).toHaveText('Kredarica');
   const summary=panel.locator('#site-card [data-snow-summary]');
   await expect(summary).toContainText(/120 cm.*\+15 cm\/24 h.*-2,3 °C/s);
-  await expect(panel.locator('[data-temp-time]')).toBeVisible();
-  await expect(panel.locator('[data-temp-time]')).toContainText('Temperatura');
+  // Snow and temperature each have their time; an old one keeps its date.
+  await expect(panel.locator('[data-snow-meta]')).toHaveText(/^ARSO · Zastarelo · sneg 0?6\. ?11\., 07:00 · temperatura 0?6\. ?11\., 07:00$/);
   await expect(panel.locator('[data-temperature]')).toContainText('0 °C');
   await expect(panel.locator('#site-card')).toContainText('15 cm/24 h');
   const chart=panel.getByRole('slider',{name:'Višina snežne odeje po dnevih'});
@@ -422,7 +446,7 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   await page.setViewportSize({width:1280,height:800});
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.8,46.45],zoom:8})));
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.3,46.45],zoom:8})));
   // Fixed bulletin: Savinjske Alpe split by height and time of day, Kamniške and Zahodne Julijske Alpe low; the rest unrated.
   const now=Date.now(),until=new Date(now+86400000).toISOString();
   const data={publishedAt:new Date(now-3600000).toISOString(),bulletins:[
@@ -475,7 +499,6 @@ test('Zemljevid: map shows numbered avalanche badges without a legend and opens 
   await expect(photo.locator('figcaption')).toHaveText('Korošica · 28. 11. · © Opazovalec');
   await expect(photo.locator('a')).toHaveAttribute('href','https://static.si.lawinen-warnung.eu/media_files/SI/test.webp');
   await page.locator('#site-close').click();
-  await page.locator('#mode-toggle').click();
   await expect(page.locator('#list-items')).toContainText('Moker sneg nad 1800 m');
   await expect(page.locator('#list-items button').filter({hasText:/Velika|Znatna|Zmerna|Majhna/}).first()).toContainText('Velika'); // highest danger first
   const kaninRow=page.locator('#list-items').getByRole('button',{name:/Kanin.*FVG · AINEVA.*Velika/});
@@ -577,7 +600,7 @@ test('Zemljevid: long press opens a movable area and Escape cancels it',async({p
   await page.setViewportSize({width:1280,height:800});
   await page.goto(base);
   await expect(page.locator('#area-start')).toBeVisible({timeout:30000});
-  await page.mouse.move(450,330);
+  await page.mouse.move(700,660);
   await page.mouse.down();
   await expect(page.locator('#area-dialog')).toBeVisible({timeout:2000});
   await page.mouse.up();
@@ -586,7 +609,6 @@ test('Zemljevid: long press opens a movable area and Escape cancels it',async({p
   expect((await frame.boundingBox())!.x).toBeCloseTo(before.x+10);
   await page.keyboard.press('Escape');
   await expect(page.locator('#area-dialog')).toBeHidden();
-  await expect(page.locator('#list')).toBeHidden();
   await page.locator('#area-start').click();
   await page.locator('#area-cancel').click();
   await expect(page.locator('#area-dialog')).toBeHidden();
@@ -742,7 +764,7 @@ test('Zemljevid: Kredarica shows snow, wind and both camera sources in one panel
   expect((await panel.locator('#site-bar').boundingBox())!.height).toBeLessThanOrEqual(46);
   await expect(panel.locator('#site-charts + #wind-meta')).toContainText('Gorenjska · 2514 m');
   await expect(panel.locator('#site-snow [data-snow-history]')).toContainText('195 cm');
-  await expect(panel.locator('#site-snow [data-snow-history] + [data-snow-meta]')).toContainText('ARSO · sneg');
+  await expect(panel.locator('#site-snow [data-snow-history] + [data-snow-meta]')).toContainText(/^ARSO · /);
   await expect(panel.locator('[data-current-temp]:visible')).toHaveCount(1);
   await expect(panel.locator('#site-snow [data-snow-summary]')).toContainText('-12,3 °C');
   const tops=await panel.locator('#site-snow [data-snow-summary] > span').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
@@ -873,4 +895,116 @@ test('Zemljevid: list ranks snow, then fresh wind, then cameras and collapses st
   await expect(stale).toBeHidden();
   await page.locator('#list-stale summary').click();
   await expect(stale).toBeVisible();
+});
+
+test('snow refresh updates an open panel without a reload',async({page})=>{
+  const now=Date.now();
+  await page.clock.install({time:now});
+  let requests=0;
+  await page.route('**/api/source?key=snow',route=>{
+    requests++;
+    const data=[{name:'Zimska postaja',location:[46.39,14.25],
+      depth:{value:10+requests,at:new Date(now+requests*1000).toISOString()},
+      newSnow:{value:2,hours:12,at:new Date(now-3600000).toISOString()}}];
+    return route.fulfill({json:{data,nextCheck:now+requests*600000}});
+  });
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{sources:{},nextCheck:now+3600000}}));
+  await page.goto(base);
+  const marker=page.locator('button[title^="Zimska postaja ·"]');
+  await marker.dispatchEvent('click');
+  const summary=page.locator('#site-card [data-snow-summary]');
+  await expect(summary).toContainText('11 cm');
+  await page.clock.fastForward(605000);
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText('12 cm');
+  await expect(marker).toContainText('12 cm');
+  await expect(page.locator('#site-card [data-snow-meta]')).toContainText('sneg ');
+  expect(requests).toBe(2);
+});
+
+test('snow turns stale without new data',async({page})=>{
+  const now=Date.now(),at=(minutes:number)=>new Date(now-minutes*60000).toISOString();
+  await page.clock.install({time:now});
+  let requests=0;
+  const data=[
+    {provider:'geosphere',name:'Testna',location:[46.39,14.25],depth:{value:10,at:at(50)},newSnow:null},
+  ];
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:{data,nextCheck:now+ ++requests*600000}}));
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{sources:{},nextCheck:now+3600000}}));
+  await page.goto(base);
+  const marker=page.locator('button[title^="Testna ·"]');
+  await expect(marker).not.toHaveClass(/opacity-50/);
+  await page.clock.fastForward(605000);
+  await expect.poll(()=>requests).toBe(2);
+  await page.clock.fastForward(605000);
+  await expect(marker).toHaveClass(/opacity-50/);
+});
+
+test('Napoved: the viewer survives a quick layer switch and a failed check',async({page})=>{
+  const now=Date.now();
+  await page.clock.install({time:now});
+  let fail=false;
+  await page.route('**/api/source?key=zaladin%3A3',()=>{/* Never answers. */});
+  await page.route('**/api/source?key=zaladin%3A2',async route=>{
+    if(fail)return route.abort();
+    const response=await route.fetch();
+    await route.fulfill({json:{...await response.json(),nextCheck:now+90000},headers:{'cache-control':'no-store'}});
+  });
+  await page.goto(`${base}/napoved/`);
+  const image=page.locator('#forecast-image'),slider=page.locator('#forecast-step');
+  await expect(image).toBeVisible({timeout:45000});
+  await page.selectOption('#layer','3');
+  await page.selectOption('#layer','2');
+  await expect(slider).toBeEnabled();
+  await expect(image).not.toHaveClass(/opacity-60/);
+  fail=true;
+  await page.clock.fastForward(121000);
+  await expect(page.locator('#map-placeholder')).toHaveText('Napoved ni na voljo.');
+  fail=false;
+  // A check is skipped while the page's other sources are still loading, so allow a few.
+  await expect(async()=>{
+    await page.clock.fastForward(61000);
+    await expect(image).toBeVisible({timeout:2000});
+  }).toPass({timeout:30000});
+  await expect(slider).toBeEnabled();
+});
+
+test('Zemljevid: the closed panel does not make the page scroll',async({page})=>{
+  for(const size of [{width:390,height:844},{width:1280,height:800}]){
+    await page.setViewportSize(size);
+    await page.goto(base);
+    await expect(page.locator('#map[data-ready]')).toHaveCount(1);
+    expect(await page.evaluate(()=>{scrollTo(9999,9999);return [scrollX,scrollY];})).toEqual([0,0]);
+  }
+});
+
+test('Zemljevid: zoomed out, snow comes before wind and wind before cameras',async({page})=>{
+  const now=Date.now(),at=new Date(now).toISOString();
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('mapView',JSON.stringify({center:[14.2,46.2],zoom:8})));
+  const snapshot=(data:unknown[])=>({data,checkedAt:now,fetchedAt:now,nextCheck:now+600000,error:null});
+  const wind=(name:string,location:number[])=>({id:'arso-'+name.toUpperCase()+'_',name,source:'arso',region:'Test',location,
+    avg:4,gust:7,direction:'S',observedAt:at,interval:10,note:'',url:'/'});
+  const camera=(name:string,location:number[])=>({name,location,region:'Test',images:[{source:'webcam:test',url:'test',title:name}],page:'/'});
+  await page.route('**/api/source?key=stations',route=>route.fulfill({json:{nextCheck:now+600000,sources:{
+    arso:snapshot([wind('Ob snegu',[46.2,14.2]),wind('Ob kameri',[45.9,14.2]),wind('Oboje',[46.4,14.2])]),
+    vetr:snapshot([]),skytech:snapshot([]),luftar:snapshot([]),
+  }}}));
+  await page.route('**/api/source?key=snow',route=>route.fulfill({json:snapshot([
+    {name:'Sneg',location:[46.2,14.22],depth:{at,value:20},newSnow:null},
+    {name:'Oboje',location:[46.4,14.2],depth:{at,value:66},newSnow:null},
+  ])}));
+  // Two cameras on one pin must not outrank snow or wind.
+  await page.route('**/webcams.json',route=>route.fulfill({json:[
+    camera('Kamera A',[46.2,14.24]),camera('Kamera B',[46.201,14.24]),camera('Kamera C',[45.9,14.22]),camera('Kamera D',[45.901,14.22]),
+  ]}));
+  await page.goto(base);
+  await expect(page.locator('button[title^="Sneg ·"]')).toBeVisible();
+  await expect(page.locator('.map-marker[title^="Ob snegu"]')).toBeHidden();
+  await expect(page.locator('.map-marker[title^="Ob kameri"]')).toBeVisible();
+  for(const name of ['A','B','C','D'])await expect(page.locator(`button[title="Spletna kamera: Kamera ${name}"]`)).toBeHidden();
+  const both=page.locator('.map-marker[title^="Oboje"] [data-station-card]');
+  await expect(both).toBeVisible();
+  await expect(both).toHaveText('66 cm');
+  await expect(both.locator('svg')).toHaveCount(2);
 });

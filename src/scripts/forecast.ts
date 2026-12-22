@@ -207,6 +207,7 @@ async function loadFrames() {
     if(result.error)$('map-meta').textContent='Napaka vira · shranjena napoved';
   } catch {
     if(version===layerVersion){
+      layerSignature=''; // Show the frames again once the source recovers, even if unchanged.
       $('forecast-image').hidden=true;$('map-placeholder').hidden=false;
       $('map-placeholder').textContent='Napoved ni na voljo.';
       $<HTMLInputElement>('forecast-step').disabled=true;
@@ -215,7 +216,7 @@ async function loadFrames() {
 }
 $('layer').addEventListener('change',()=>{
   // Keep the current image (dimmed) until the new layer's frame arrives.
-  ++frameVersion;frames=[];$('forecast-image').classList.add('opacity-60');
+  ++frameVersion;frames=[];layerSignature='';$('forecast-image').classList.add('opacity-60');
   $<HTMLInputElement>('forecast-step').disabled=true;
   void loadFrames();
 });

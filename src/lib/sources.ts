@@ -183,6 +183,25 @@ export function parseTemperatures(xml:string){
   if(!Object.keys(readings).length)throw new Error('No temperature readings');
   return readings;
 }
+// Allow six minutes for the ten-minute automatic observation batch to arrive.
+function nextAutomaticCheck(_:unknown,now:number){
+  const interval=10*60000,offset=6*60000;
+  return (Math.floor((now-offset)/interval)+1)*interval+offset;
+}
+
+// Snow is reported at 06 and 18 UTC (07:00 and 19:00, an hour later in summer). Ask every 5 minutes for the
+// first hour, until all stations have the new report; if none has it by then, every 30 minutes.
+export function nextSnowCheck(data:unknown,now:number){
+  const minute=60000,period=12*60*minute;
+  const observed=Math.floor((now-6*3600000)/period)*period+6*3600000;
+  const first=observed+16*minute;
+  if(now<first)return first;
+  const times=(data as SnowStation[]).flatMap(s=>s.depth??s.newSnow??[]).map(reading=>Date.parse(reading.at));
+  const current=times.filter(at=>at>=observed).length;
+  const step=now<first+60*minute?(current&&current===times.length?0:5):current?0:30;
+  return step?Math.min(first+(Math.floor((now-first)/(step*minute))+1)*step*minute,first+period):first+period;
+}
+
 // Keeps only stations that report wind. Direction is rounded to 8 points like the other sources.
 export function parseArso(xml: string): Station[] {
   const blocks = xml.split('<metData>').slice(1);
@@ -425,8 +444,8 @@ export function sourceFor(key: string, anchor?: string): Source | null {
   if (key === 'aviation') return { url:`${ARSO}/uploads/probase/www/aviation/fproduct/text/sl/aviation.txt`, interval:600, parse:body => body.replace(/\^/g,'Č').replace(/~/g,'č').replace(/\[/g,'Š').replace(/\{/g,'š').replace(/@/g,'Ž').replace(/`/g,'ž') };
   const webcam=key.match(/^webcam:(METEO-\d{1,6}_(?:n|ne|e|se|s|sw|w|nw))$/);
   if (webcam) return { url:`${ARSO}/uploads/probase/www/observ/webcam/json/sl/webcam_${webcam[1]}_data.json`, interval:600, parse:parseWebcams };
-  if (key === 'temperatures') return {url:`${ARSO}/uploads/probase/www/observ/surface/text/sl/observationAms_si_latest.xml`,interval:600,parse:parseTemperatures};
-  if (key === 'snow') return { url:snowUrl, interval:1800, parse:parseSnow };
+  if (key === 'temperatures') return {url:`${ARSO}/uploads/probase/www/observ/surface/text/sl/observationAms_si_latest.xml`,interval:600,parse:parseTemperatures,next:nextAutomaticCheck};
+  if (key === 'snow') return { url:snowUrl, interval:43200, parse:parseSnow, next:nextSnowCheck };
   if (key === 'avalanche') return { url:avalancheUrls.SI, interval:1800, parse:parseAvalanche };
   const avalanche = key.match(/^avalanche:(AT-02|AT-06|IT-36)$/);
   if (avalanche) return { url:avalancheUrls[avalanche[1] as keyof typeof avalancheUrls], interval:1800, parse:parseAvalanche };

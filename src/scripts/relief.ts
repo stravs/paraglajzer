@@ -60,8 +60,9 @@ export function firstView(){
   if(hasSavedView&&savedView!.zoom>=5&&savedView!.zoom<=14)return drawRelief(savedView!.center,savedView!.zoom);
   const phone=innerWidth<768;
   const span=phone?0.17:3.22;
-  const level=Math.log2(Math.max(100,Math.min(innerWidth-120,(innerHeight-(phone?230:150))*(phone?1.16:1.52)))*360/span/512);
-  drawRelief(phone?[14.255,46.39]:[14.99,46.22],level);
+  const level=Math.log2(Math.max(100,Math.min(innerWidth-(phone?120:440),(innerHeight-(phone?230:150))*(phone?1.16:1.52)))*360/span/512);
+  // On desktop, centre Slovenia in the space right of the 320 px list.
+  drawRelief(phone?[14.255,46.39]:unproject(innerWidth/2-160,innerHeight/2,world(14.99,46.22),level),level);
 }
 
 // Upgrade instantly on repeat visits without competing with live readings on a cold start.

@@ -43,7 +43,7 @@ const image=new URL('/og.png',Astro.site);
   <body class="bg-white font-sans text-sm text-zinc-900 antialiased">
     <a href="#content" class="sr-only focus:not-sr-only">Preskoči na podatke</a>
     {!full&&<Header page={page} class="sticky top-0 z-10" />}
-    <main id="content" class:list={[full?'relative h-dvh':'mx-auto max-w-5xl px-3 py-4 sm:px-5']}><h1 class={page==='Napoved za jadralce'?'mb-4 text-xl font-bold tracking-tight':'sr-only'}>{page}</h1><slot /></main>
+    <main id="content" class:list={[full?'relative h-dvh overflow-clip':'mx-auto max-w-5xl px-3 py-4 sm:px-5']}><h1 class={page==='Napoved za jadralce'?'mb-4 text-xl font-bold tracking-tight':'sr-only'}>{page}</h1><slot /></main>
     <!-- Cloudflare Web Analytics -->
     <script is:inline type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "f37f333137984b38b7ef5080b9fc97b1"}'></script>
     <!-- End Cloudflare Web Analytics -->
